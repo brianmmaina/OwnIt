@@ -1,9 +1,11 @@
 __pycache__/
-*.py[cod]
-.pytest_cache/
-dist/
-build/
-*.egg-info/
+*.py[co]
 .venv/
-.coverage
+*.egg-info/
+.pytest_cache/
 .ruff_cache/
+build/
+dist/
+vscode/node_modules/
+vscode/dist/
+*.vsix

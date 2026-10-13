@@ -1,0 +1,99 @@
+{
+  "name": "explain-vscode",
+  "displayName": "Explain",
+  "description": "Review agent-written code batch by batch, with explanations.",
+  "version": "0.0.1",
+  "publisher": "explain-lab",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "workspaceContains:.explain/config.json"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "explain",
+          "title": "Explain",
+          "icon": "media/explain.svg"
+        }
+      ]
+    },
+    "views": {
+      "explain": [
+        {
+          "id": "explain.plan",
+          "name": "Plan"
+        },
+        {
+          "id": "explain.overview",
+          "name": "Batch",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "explain.init",
+        "title": "Explain: Initialize Repository"
+      },
+      {
+        "command": "explain.verify",
+        "title": "Explain: Verify Batch"
+      },
+      {
+        "command": "explain.patch",
+        "title": "Explain: Patch Batch"
+      },
+      {
+        "command": "explain.reject",
+        "title": "Explain: Reject Batch"
+      },
+      {
+        "command": "explain.steer",
+        "title": "Explain: Steer the Coder"
+      },
+      {
+        "command": "explain.openPlan",
+        "title": "Explain: Open Plan"
+      }
+    ],
+    "configuration": {
+      "title": "Explain",
+      "properties": {
+        "explain.pythonPath": {
+          "type": "string",
+          "default": "",
+          "description": "Python 3.10+ used to run the bundled core."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
+    "package": "vsce package",
+    "test": "echo 'extension tests arrive in sprint 5'"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.21.0",
+    "typescript": "^5.4.0",
+    "@vscode/vsce": "^2.26.0"
+  }
+}
