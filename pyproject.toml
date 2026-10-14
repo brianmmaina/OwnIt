@@ -1,27 +1,28 @@
-# No Python package is built or installed from this repository. The adoption
-# path is the curl-run init.py plus the vendored skill folder
-# (skills/git-signoff/: SKILL.md, attest.py, verify_signoff.py), all standard
-# library. [project] exists only so release.yml can read the version; the
-# "Private" classifier makes PyPI refuse an upload should anyone try.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
-name = "git-signoff"
-version = "0.5.0"
-description = "Git Signoff Attestation (GSA) Protocol v1.0 — Socratic human-comprehension attestations in git (not distributed on PyPI)"
+name = "explain-core"
+version = "0.0.1"
+description = "Incremental, explained review of agent-written code"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = []
 classifiers = ["Private :: Do Not Upload"]
 
-[project.urls]
-Homepage = "https://github.com/jerrylin96/git-signoff"
-Repository = "https://github.com/jerrylin96/git-signoff"
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
 
-# Nothing to install. Without this, setuptools' flat-layout auto-discovery
-# sees site/, skills/, verify/, conformance/ and refuses `pip install -e .`
-# with a confusing error; with it, an accidental editable install is empty.
-[tool.setuptools]
-py-modules = []
+[project.scripts]
+explain = "explain.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+explain = ["profiles/*.md"]
 
 [tool.ruff]
 line-length = 120
@@ -30,3 +31,10 @@ target-version = "py310"
 [tool.ruff.lint]
 select = ["E", "F", "B", "I"]
 ignore = ["E402", "E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["explain", "helpers"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
