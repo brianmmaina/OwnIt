@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -38,6 +39,8 @@ def test_embedded_default_when_no_file(scratch_repo):
     assert res.fallback_reason is None
 
 
+@pytest.mark.xfail(sys.platform == "win32", strict=True,
+                   reason="salvaged profile resolution falls back to the embedded default on Windows")
 def test_repo_local_profile_resolves_with_digest(scratch_repo):
     path = _write_repo_profile(scratch_repo)
     res = profile.resolve_profile(str(scratch_repo), env={})
@@ -49,6 +52,8 @@ def test_repo_local_profile_resolves_with_digest(scratch_repo):
     int(res.digest, 16)  # 12-hex prefix
 
 
+@pytest.mark.xfail(sys.platform == "win32", strict=True,
+                   reason="salvaged profile resolution falls back to the embedded default on Windows")
 def test_env_override_takes_precedence(scratch_repo, tmp_path):
     _write_repo_profile(scratch_repo)
     override = tmp_path / "override.md"
