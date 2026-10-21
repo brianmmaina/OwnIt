@@ -1,5 +1,7 @@
 """Shared fixtures: env isolation and scratch repositories."""
 
+import os
+
 import pytest
 
 from helpers import commit_file, git, init_repo
@@ -17,8 +19,8 @@ def _isolated_env(monkeypatch):
         "ANTHROPIC_API_KEY",
     ):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-    monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
 
 
 @pytest.fixture
