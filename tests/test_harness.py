@@ -1,6 +1,9 @@
 """Ported from git-signoff scripts/tests/test_attest_adapters.py @ c892880."""
 
 import os
+import sys
+
+import pytest
 
 from explain import harness as attest
 from helpers import git, init_repo
@@ -69,6 +72,8 @@ def test_antigravity_transcript_path(tmp_path):
     assert AntigravityAdapter("missing", home=str(tmp_path)).fetch_transcript_bytes() is None
 
 
+@pytest.mark.xfail(sys.platform == "win32", strict=True,
+                   reason="salvaged Claude transcript slug assumes / separators; not yet Windows-safe")
 def test_claude_primary_cwd_slug_hit(tmp_path):
     home, cwd = tmp_path / "home", tmp_path / "proj"
     cwd.mkdir()
@@ -77,6 +82,8 @@ def test_claude_primary_cwd_slug_hit(tmp_path):
     assert a.fetch_transcript_bytes() == data
 
 
+@pytest.mark.xfail(sys.platform == "win32", strict=True,
+                   reason="salvaged Claude transcript slug assumes / separators; not yet Windows-safe")
 def test_claude_linked_worktree_fallback(tmp_path):
     """cwd slug misses inside a linked worktree; --git-common-dir resolves primary root."""
     home = tmp_path / "home"
@@ -89,6 +96,8 @@ def test_claude_linked_worktree_fallback(tmp_path):
     assert a.fetch_transcript_bytes() == data
 
 
+@pytest.mark.xfail(sys.platform == "win32", strict=True,
+                   reason="salvaged Claude transcript slug assumes / separators; not yet Windows-safe")
 def test_claude_relative_git_common_dir_resolved_against_repo_cwd(tmp_path):
     """From a main-worktree subdirectory git returns a relative path (e.g. ../.git);
     it must be joined against the adapter's injected cwd, not the process cwd."""
