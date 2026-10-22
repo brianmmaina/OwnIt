@@ -1,0 +1,13 @@
+# Explain: system requirements
+# This file lists external tools the project depends on.
+# Python packages are in pyproject.toml, not here.
+# More entries will be added when the VS Code extension is built.
+
+# Required now
+git>=2.30
+python>=3.10
+
+# Required later (VS Code extension, sprint 7+)
+# node>=18
+# npm>=9
+# code (VS Code >= 1.85)
