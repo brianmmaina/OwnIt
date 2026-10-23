@@ -9,6 +9,10 @@ Step N copies fixtures/steps/N/ over the tree and commits it with the plan's
 step title and an `Explain-Step: #N` trailer, as the explain-code skill will
 (FR-3). Author, committer and dates are fixed, so the same arguments always
 give the same commit SHAs.
+
+Where this fits: S0. Every Friday demo runs against this repo (seeds and
+batches in fixtures/README.md). The S2 demo test drives these same steps
+through `explain next` / `commit` / `verdict`, one step at a time.
 """
 
 import argparse

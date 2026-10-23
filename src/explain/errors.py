@@ -1,4 +1,8 @@
-"""Exit codes and the single error type every command reports."""
+"""Exit codes and the single error type every command reports.
+
+Where this fits: S0 salvage. Every module raises ExplainError; cli.main turns
+it into the exit code and the {"ok": false} JSON of docs/CONTRACT.md section 4.
+"""
 
 from datetime import datetime, timezone
 

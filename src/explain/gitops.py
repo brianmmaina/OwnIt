@@ -1,4 +1,10 @@
-"""Git plumbing. Every git call goes through GitRepo; agents never run these steps."""
+"""Git plumbing. Every git call goes through GitRepo; agents never run these steps.
+
+Where this fits: GitRepo is S0 salvage and is used by every module that touches
+git. git_common_dir (S1) locates the ledger. WORK_PREFIX names the session
+branch the S2 CLI checks. promote and reset_to_verified are S6 (verify moves
+explain/verified/<session>; reject resets explain/work/<session>).
+"""
 
 import os
 import subprocess
@@ -119,7 +125,7 @@ def git_common_dir(repo: GitRepo) -> str:
     return os.path.abspath(os.path.join(repo.path, repo.out("rev-parse", "--git-common-dir")))
 
 
-# --- new in Explain (sprint 2 and 4) -------------------------------------
+# --- new in Explain (sprint 6) -------------------------------------------
 # Pattern to follow: the commit-tree + --force-with-lease push in
 # git-signoff's _commit_target (attest.py lines 1802-1866 @ c892880).
 

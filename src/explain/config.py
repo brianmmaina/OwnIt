@@ -1,4 +1,9 @@
-"""Repository settings in .explain/config.json (committed)."""
+"""Repository settings in .explain/config.json (committed).
+
+Where this fits: S0 salvage. S2 reads batch_size (commit closes a batch) and
+max_unverified_batches / high_grade_window (window.may_start_next). S4 reads
+the explainer models. S7's `explain init` writes the file.
+"""
 
 import json
 import os

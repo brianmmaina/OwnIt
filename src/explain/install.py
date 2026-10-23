@@ -2,6 +2,9 @@
 
 Pattern source: init.py lines 257-700 @ c892880 (detect_git_context,
 validate_policy_a, vendor_skill). Only the symlink guard is copied so far.
+
+Where this fits: the git hook that refuses a commit past the window is an S2
+card; run_init, which installs everything for a fresh repo, is S7.
 """
 
 from pathlib import Path

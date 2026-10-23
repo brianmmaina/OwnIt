@@ -3,6 +3,11 @@
 The format is fixed in docs/CONTRACT.md section 1. Every problem is an
 ExplainError(EXIT_USAGE) whose message names the line, the step and what is
 wrong, so grill-me can fix its own output from `explain plan check`.
+
+Where this fits: S1 (Brian). `explain plan check` and `plan rev` call parse and
+revision. In S2, `next` uses the parsed steps to pick the next step whose
+dependencies are done, and commit passes the steps' declared risks to
+signals.grade. revision() is the plan_rev inside every batch fingerprint.
 """
 
 import hashlib

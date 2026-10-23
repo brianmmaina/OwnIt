@@ -13,7 +13,7 @@ git diff c892880 upstream/main -- skills/git-signoff/attest.py init.py
 | `src/explain/gitops.py` | `attest.py 223-252, 1740-1757, 1760-1780, 1783-1799` | notes ref -> refs/notes/explain |
 | `src/explain/harness.py` | `attest.py 258-423` | GIT_SIGNOFF_TRANSCRIPT_FILE -> EXPLAIN_TRANSCRIPT_FILE |
 | `src/explain/profiles.py` | `attest.py 428-520 + profiles/*.md` | .git-signoff -> .explain; env var renamed |
-| `src/explain/signals.py` | `attest.py 523-640` | unchanged; grade() is new |
+| `src/explain/signals.py` | `attest.py 523-640` | unchanged; grade() and triggers() are new |
 | `src/explain/config.py` | `attest.py 777-806` | path -> .explain/config.json; DEFAULTS new |
 | `src/explain/snapshot.py` | `attest.py 1086-1163 (pattern)` | rewritten for commit ranges + plan_rev |
 | `src/explain/install.py` | `init.py 349-374` | ensure_no_symlink_in_path copied; rest is new |

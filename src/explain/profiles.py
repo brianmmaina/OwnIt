@@ -1,4 +1,8 @@
-"""Domain profiles (software-general, domain-science) read by grill-me and the explainer."""
+"""Domain profiles (software-general, domain-science) read by grill-me and the explainer.
+
+Where this fits: S0 salvage. grill-me (S1) picks its interview profile from
+here; the explainer (S4) will too. Not on the S2 path.
+"""
 
 import hashlib
 import os
