@@ -9,12 +9,8 @@ import json
 import os
 import sys
 
-from explain import CONTRACT_VERSION, __version__
-from explain.errors import EXIT_USAGE, ExplainError
-from explain import gitops
-from explain import plan
-from explain import ledger
-from explain.errors import utc_now
+from explain import CONTRACT_VERSION, __version__, gitops, ledger, plan
+from explain.errors import EXIT_USAGE, ExplainError, utc_now
 
 COMMANDS = ("init", "status", "plan", "next", "commit", "verdict", "steer", "ask", "mcp")
 
@@ -36,10 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
     # "path" is optional; defaults to "plan.md" at the repo root.
     check_parser = plan_sub.add_parser("check")
     check_parser.add_argument("path", nargs="?", default="plan.md")
+    check_parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
 
     # explain plan rev [path] — validate, then record revision to ledger.
     rev_parser = plan_sub.add_parser("rev")
     rev_parser.add_argument("path", nargs="?", default="plan.md")
+    rev_parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
 
     # All other commands (not implemented yet).
     for name in COMMANDS:
@@ -53,14 +51,17 @@ def build_parser() -> argparse.ArgumentParser:
 # plan check: validate plan.md and print the parsed steps as JSON.
 # ---------------------------------------------------------------------------
 def _plan_check(args) -> int:
-    # Find the repo root so the path is always relative to it,
-    # even if the terminal is in a subfolder like src/.
+    # The default plan.md lives at the repo root, even if the terminal is in a
+    # subfolder like src/. An explicit path is relative to the current folder.
     root = gitops.repo_root()
-    path = os.path.join(root, args.path)
+    path = os.path.join(root, "plan.md") if args.path == "plan.md" else os.path.abspath(args.path)
 
     # Read the plan file from disk.
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        raise ExplainError(EXIT_USAGE, f"no plan at {path}") from None
 
     # plan.parse() does ALL validation (Brian's code).
     # If the plan is invalid it raises ExplainError(EXIT_USAGE, message)
@@ -112,10 +113,13 @@ def _plan_check(args) -> int:
 def _plan_rev(args) -> int:
     # Same first steps as plan check: find repo, read file, parse, hash.
     root = gitops.repo_root()
-    path = os.path.join(root, args.path)
+    path = os.path.join(root, "plan.md") if args.path == "plan.md" else os.path.abspath(args.path)
 
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        raise ExplainError(EXIT_USAGE, f"no plan at {path}") from None
 
     # Validate the plan. Raises ExplainError if invalid.
     steps = plan.parse(text)
@@ -127,24 +131,24 @@ def _plan_rev(args) -> int:
     repo = gitops.GitRepo(root)
     common_dir = gitops.git_common_dir(repo)
 
+    # Derive session name from the branch: explain/work/tags -> "tags".
+    session = _session_name(repo)
+
     # Read all existing ledger events (Brian's code).
     # Returns a list of dicts, one per event line in ledger.jsonl.
     events = ledger.read(common_dir)
 
-    # Walk backwards through events to find the last plan_revised event.
-    # If no plan_revised event exists yet, previous stays None.
+    # Walk backwards through events to find this session's last plan_revised event.
+    # If there is none yet, previous stays None.
     previous = None
     for event in reversed(events):
-        if event.get("type") == "plan_revised":
+        if event.get("type") == "plan_revised" and event.get("session") == session:
             previous = event.get("plan_rev")
             break
 
     # Only append a new event if the revision actually changed.
     recorded = False
     if rev != previous:
-        # Derive session name from the branch: explain/work/tags -> "tags".
-        session = _session_name(repo)
-
         ledger.append(common_dir, {
             "v": 1,                                     # event schema version
             "t": utc_now(),                             # UTC timestamp
