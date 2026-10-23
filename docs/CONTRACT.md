@@ -71,8 +71,9 @@ It holds one JSON object per line, UTF-8, ending in `\n`. The ledger is append-o
 
 **Lock.** A writer holds `<git-common-dir>/explain/ledger.lock` while it appends. It creates the file with
 `O_CREAT | O_EXCL` and removes it afterwards. If the lock already exists, the writer retries for up to 5 seconds
-and then fails with exit 3. A lock older than 30 seconds is treated as left over from a crashed writer and
-removed. Each append is written with one `write()` call, then `flush()` and `fsync()`.
+and then fails with exit 3. The lock holds the writer's `pid` and `host`. A lock older than 30 seconds, or (on
+macOS and Linux) one whose writer on this host is no longer running, is treated as left over from a crashed writer
+and removed. Each append is written with one `write()` call, then `flush()` and `fsync()`.
 
 **Reading.** `ledger.read()` returns the events in file order. A last line without a `\n`, or that doesn't
 parse as JSON, comes from a writer killed mid-append. `read()` skips it, and the next `append()` first
