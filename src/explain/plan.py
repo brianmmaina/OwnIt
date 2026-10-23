@@ -14,9 +14,10 @@ from explain.errors import EXIT_USAGE, ExplainError
 KEYS = ("intent", "touches", "acceptance", "depends-on", "risk")
 RISKS = ("auth", "schema", "public-api", "science", "blast-radius")
 
-_HEADING = re.compile(r"^## #(\d+)[ \t]+(\S.*?)\s*$")
+# The whole grammar; see fixtures/plan.md for a full example.
+_HEADING = re.compile(r"^## #([0-9]+)[ \t]+(\S.*?)\s*$")
 _FIELD = re.compile(r"^- ([^:\s]+):[ \t]*(.*?)\s*$")
-_STEP_REF = re.compile(r"^#(\d+)$")
+_STEP_REF = re.compile(r"^#([0-9]+)$")
 
 
 @dataclass
@@ -55,7 +56,7 @@ def _finish(number: int, title: str, line: int, fields: dict[str, tuple[int, str
         for ref in _split_list(value):
             match = _STEP_REF.match(ref)
             if not match:
-                raise _fail(f"step #{number} (line {at}): depends-on entries look like #2, got {ref!r}")
+                raise _fail(f"step #{number} (line {at}): depends-on entries look like #<n>, e.g. #2; got {ref!r}")
             depends_on.append(int(match.group(1)))
     return Step(
         number=number,
@@ -110,7 +111,10 @@ def parse(text: str) -> list[Step]:
     current: tuple[int, str, int] | None = None  # (number, title, heading line)
     fields: dict[str, tuple[int, str]] = {}
 
-    for lineno, raw in enumerate(text.splitlines(), start=1):
+    # split on newlines only: str.splitlines() also breaks on characters like
+    # U+2028, which can appear inside a value
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    for lineno, raw in enumerate(lines, start=1):
         line = raw.rstrip()
         if line.startswith("## "):
             if current is not None:

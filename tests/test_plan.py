@@ -63,6 +63,11 @@ def test_crlf_plan_parses():
     assert parse(GOOD.replace("\n", "\r\n")) == parse(GOOD)
 
 
+def test_unicode_line_separator_stays_inside_a_value():
+    """Only \\n, \\r\\n and \\r end a line; U+2028 in a value is kept, not split."""
+    assert parse("## #0 A\n- intent: keep\u2028this together\n")[0].intent == "keep\u2028this together"
+
+
 # --- the three rejections named in the FR-2 acceptance test --------------------
 
 
@@ -106,7 +111,7 @@ def test_rejects_no_steps():
     rejects("# Plan\n\nJust prose.\n", "no steps")
 
 
-@pytest.mark.parametrize("heading", ["## #0", "## 0 Title", "## Step 0", "##  #0 Title", "## #x Title"])
+@pytest.mark.parametrize("heading", ["## #0", "## 0 Title", "## Step 0", "##  #0 Title", "## #x Title", "## #\u0660 Arabic-Indic zero"])
 def test_rejects_malformed_heading(heading):
     rejects(f"{heading}\n- intent: x\n", "line 1", "## #<n> <title>")
 
@@ -143,8 +148,12 @@ def test_rejects_stray_prose_inside_a_step():
     rejects("## #0 A\n- intent: x\nsome prose the parser would drop\n", "step #0 (line 3)", "- <key>: <value>")
 
 
+def test_rejects_non_ascii_digit_in_dependency():
+    rejects("## #0 A\n- intent: x\n## #1 B\n- intent: y\n- depends-on: #\u0660\n", "depends-on entries look like #<n>")
+
+
 def test_rejects_malformed_dependency():
-    rejects("## #0 A\n- intent: x\n## #1 B\n- intent: y\n- depends-on: 0\n", "depends-on entries look like #2")
+    rejects("## #0 A\n- intent: x\n## #1 B\n- intent: y\n- depends-on: 0\n", "depends-on entries look like #<n>", "got '0'")
 
 
 # --- revision ------------------------------------------------------------------
