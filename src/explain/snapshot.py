@@ -5,6 +5,10 @@ skills/git-signoff/attest.py lines 1086-1163 @ c892880 hashes base, head, diff,
 staged/untracked state and profile into snapshot_id, and --check-snapshot
 refuses with exit 3 when it changed. Explain hashes a commit range instead,
 plus the plan revision the batch was built from.
+
+Where this fits: S0. In S2, commit calls capture_diff + fingerprint when a
+batch closes and writes the result into batch_closed; verdict.record compares
+the reviewer's fingerprint with that one. S3's batch_get returns the same diff.
 """
 
 import hashlib

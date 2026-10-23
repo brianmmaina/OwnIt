@@ -7,6 +7,12 @@ Rules (docs/CONTRACT.md section 2): one JSON object per line, appended under
 an O_EXCL lock file; a writer killed mid-append leaves at most one torn last
 line, which read() skips and the next append() truncates; any other bad line
 is corruption.
+
+Where this fits: read and append are S1 (Brian); fold's batches, verdicts and
+resets are S2 (Brian). Every command writes its event with append() and reads
+the current state with fold(read()): `plan rev` (S1), next / commit / verdict /
+steer / status (S2), the MCP tools (S3), the explainer (S4). The VS Code panel
+gets the same fold through `explain status --json`.
 """
 
 import json
@@ -213,16 +219,27 @@ def append(common_dir: str, event: dict) -> None:
 # --- fold --------------------------------------------------------------------
 
 
-def fold(events: list[dict]) -> dict:
-    """Current state: steps, batches, verdicts, inbox.
+def fold(events: list[dict], session: str | None = None) -> dict:
+    """Current state: steps, batches, verdicts, inbox (docs/CONTRACT.md section 2).
 
-    S1 folds plan and step events and steering. Batches, verdicts and resets
-    are folded in S2 (window.py, verdict.py); their events are kept, not lost.
+    With `session`, events of other sessions are skipped. Rules:
+    - batch_closed adds the batch, or replaces it when a patched batch closes
+      again with the same id and a new fingerprint; either way it is unverified.
+    - a verdict counts only for the batch's current fingerprint: verify marks
+      the batch and its steps verified, patch leaves it unverified, reject marks
+      it rejected and puts the note in the inbox.
+    - reset sends its steps back to planned and rejects every batch holding them.
+    checks_ran and explained events don't change the state.
     """
-    state: dict = {"session": None, "plan_rev": None, "steps": {}, "batches": [], "unverified": [], "inbox": []}
+    state: dict = {"session": session, "plan_rev": None, "steps": {}, "batches": [], "unverified": [], "inbox": []}
+    batches: dict[str, dict] = {}  # batch id -> its entry in state["batches"]
     for event in events:
+        # every linked worktree writes to this one ledger; keep only our session
+        if session is not None and event.get("session", session) != session:
+            continue
         kind = event.get("type")
         if kind == "plan_revised":
+            # steps already in progress keep their state; new steps start planned
             state["session"] = event.get("session", state["session"])
             state["plan_rev"] = event["plan_rev"]
             numbers = [str(n) for n in event.get("steps", [])]
@@ -231,6 +248,45 @@ def fold(events: list[dict]) -> dict:
             state["steps"][str(event["step"])] = "started"
         elif kind == "step_committed":
             state["steps"][str(event["step"])] = "committed"
+        elif kind == "batch_closed":
+            # written by commit every batch_size steps; the window counts these
+            entry = {
+                "batch": event["batch"],
+                "steps": list(event["steps"]),
+                "fingerprint": event["fingerprint"],
+                "grade": event["grade"],
+                "state": "unverified",
+            }
+            if event["batch"] in batches:
+                # a patched batch closes again: same id, new fingerprint, reviewed afresh
+                batches[event["batch"]].update(entry)
+            else:
+                batches[event["batch"]] = entry
+                state["batches"].append(entry)
+        elif kind == "verdict":
+            batch = batches.get(event["batch"])
+            if batch is None or batch["fingerprint"] != event["fingerprint"] or batch["state"] != "unverified":
+                continue  # stale or repeated; verdict.record refuses these before they are written
+            # patch needs no change here: the batch stays unverified until it closes again
+            if event["action"] == "verify":
+                batch["state"] = "verified"
+                for n in batch["steps"]:
+                    state["steps"][str(n)] = "verified"
+            elif event["action"] == "reject":
+                batch["state"] = "rejected"
+                state["inbox"].append({"t": event.get("t"), "kind": "reject", "batch": batch["batch"],
+                                       "text": event.get("note", "")})
+        elif kind == "reset":
+            # S6: after a reject, the work branch goes back to the last verified commit;
+            # later batches built on the rejected one are dropped with it
+            reset = set(event["steps"])
+            for n in reset:
+                state["steps"][str(n)] = "planned"
+            for batch in state["batches"]:
+                if batch["batch"] == event.get("batch") or (batch["state"] == "unverified" and reset & set(batch["steps"])):
+                    batch["state"] = "rejected"
         elif kind == "steer":
             state["inbox"].append({"t": event.get("t"), "kind": "steer", "text": event["text"]})
+    # oldest first: window.may_start_next waits on unverified[0]
+    state["unverified"] = [b["batch"] for b in state["batches"] if b["state"] == "unverified"]
     return state

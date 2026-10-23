@@ -1,6 +1,7 @@
 // Explain VS Code extension. Holds no state: it watches the ledger and calls the CLI.
-// Sprint 5: plan tree (TreeDataProvider), batch diff (vscode.diff), notes (CommentController).
-// Sprint 6: overview webview and verdict buttons.
+// Sprint 2: plan tree (TreeDataProvider) from a sample `explain status --json`.
+// Sprint 5: batch diff (vscode.diff), notes (CommentController), overview webview, live ledger watch.
+// Sprint 6: verdict buttons (they run `explain verdict`).
 import * as vscode from "vscode";
 
 const COMMANDS = ["init", "verify", "patch", "reject", "steer", "openPlan"];

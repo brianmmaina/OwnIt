@@ -1,4 +1,8 @@
-"""Harness adapters: find the agent session transcript (used for field-study logs)."""
+"""Harness adapters: find the agent session transcript (used for field-study logs).
+
+Where this fits: S0 salvage, used by the opt-in logs (S7, FR-18) and the S8
+pilot. Not on the S2 path.
+"""
 
 import glob
 import os

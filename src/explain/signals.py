@@ -1,4 +1,10 @@
-"""Deterministic change signals: categorize a batch and grade its importance."""
+"""Deterministic change signals: categorize a batch and grade its importance.
+
+Where this fits: intensity_hints is S0 salvage. grade and triggers are S2
+(Brian). When commit closes a batch it calls intensity_hints on the batch diff,
+then grade/triggers with the steps' declared risks, and writes both into
+batch_closed. window.may_start_next reads the grade (high -> window of 1).
+"""
 
 import os
 import re
@@ -129,8 +135,33 @@ def skeptical_min_probes(components: int) -> int:
 
 GRADES = ("low", "normal", "high")
 
+# A plan step's declared `risk:` and the Tier-2 trigger it stands for (docs/CONTRACT.md section 1).
+RISK_TRIGGERS = {
+    "auth": "security-auth",
+    "schema": "schemas-migrations",
+    "public-api": "public-api-contracts",
+    "science": "scientific-computation",
+    "blast-radius": "executable-blast-radius",
+}
 
-def grade(hints: dict) -> str:
-    """Map intensity_hints() to a batch grade. Any Tier-2 trigger -> "high"
-    (window shrinks to 1, FR-6); docs/tests only -> "low"; else "normal"."""
-    raise NotImplementedError
+
+def triggers(hints: dict, declared: tuple[str, ...] | list[str] = ()) -> list[str]:
+    """Tier-2 trigger names for a batch: those found in the diff plus those its steps declared."""
+    found = set(hints["tier2_triggers"])
+    found.update(RISK_TRIGGERS[risk] for risk in declared if risk)
+    return sorted(found)
+
+
+def grade(hints: dict, declared: tuple[str, ...] | list[str] = ()) -> str:
+    """Map intensity_hints() and the batch's declared risks to a batch grade.
+
+    Any Tier-2 trigger, found or declared -> "high" (window shrinks to 1, FR-6);
+    no executable file changed (docs, tests, lockfiles only) -> "low"; else
+    "normal". A declared risk can only raise the grade.
+    """
+    if triggers(hints, declared):
+        return "high"
+    # intensity_hints already left docs, tests, lockfiles and binaries out of executable_files
+    if hints["executable_files"] == 0:
+        return "low"
+    return "normal"

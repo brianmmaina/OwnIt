@@ -2,6 +2,11 @@
 
 Structure follows git-signoff's build_parser/main (attest.py 2147-2267 @ c892880):
 one ExplainError type, its code is the exit code.
+
+Where this fits: the wiring for every core module. S1 (Davide): plan check and
+plan rev. S2 (Davide): status, next, commit, verdict, steer; commit also
+closes a batch every batch_size steps (snapshot + signals -> batch_closed).
+S3 adds `explain mcp`, S4 `explain ask`, S7 `explain init`.
 """
 
 import argparse

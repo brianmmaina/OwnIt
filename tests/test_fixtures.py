@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from explain.signals import intensity_hints
+from explain.signals import grade, intensity_hints
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("fixture_build", ROOT / "fixtures" / "build.py")
@@ -92,3 +92,17 @@ def test_batch_3_is_high_grade(repo):
     numstat = git(dest, "diff", "--numstat", base, head)
     diff = git(dest, "diff", base, head)
     assert "schemas-migrations" in intensity_hints(numstat, diff, [])["tier2_triggers"]
+
+
+@pytest.mark.parametrize("base, head, expected", [
+    (0, 2, "normal"),  # B1: #0, #1
+    (2, 4, "normal"),  # B2: #2, #3
+    (4, 6, "high"),    # B3: #4 adds notes/migrations/
+    (5, 6, "normal"),  # #5 alone: the README step is not low, because of the out-of-plan store.py edit
+])
+def test_fixture_batch_grades(repo, base, head, expected):
+    """FR-6: the grades the S2 window rule sees for the fixture's batches."""
+    dest, commits = repo
+    numstat = git(dest, "diff", "--numstat", commits[base], commits[head])
+    diff = git(dest, "diff", commits[base], commits[head])
+    assert grade(intensity_hints(numstat, diff, [])) == expected

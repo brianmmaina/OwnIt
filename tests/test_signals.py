@@ -38,3 +38,40 @@ def test_intensity_hints_components_scale_the_skeptical_floor():
     assert hints["skeptical_min_probes"] == 4 + 2 * 5
     assert attest.skeptical_min_probes(0) == 8 and attest.skeptical_min_probes(2) == 8
     assert attest.skeptical_min_probes(3) == 10
+
+
+# --- grade (new in Explain, sprint 2) -----------------------------------------
+
+
+def test_grade_docs_and_tests_only_is_low():
+    hints = attest.intensity_hints("20\t0\tREADME.md\n10\t2\ttests/test_cli.py\n", "", [])
+    assert attest.grade(hints) == "low"
+
+
+def test_grade_executable_change_is_normal():
+    hints = attest.intensity_hints("12\t3\tnotes/cli.py\n5\t0\tREADME.md\n", "", [])
+    assert attest.grade(hints) == "normal"
+    assert attest.triggers(hints) == []
+
+
+def test_grade_tier2_trigger_is_high():
+    """FR-6: a migration, or ALTER TABLE in the diff, makes the batch high."""
+    by_path = attest.intensity_hints("30\t0\tnotes/migrations/v1_to_v2.py\n", "", [])
+    by_content = attest.intensity_hints("2\t0\tnotes/db.py\n", "+    cur.execute('ALTER TABLE notes ADD tags')\n", [])
+    assert attest.grade(by_path) == attest.grade(by_content) == "high"
+    assert attest.triggers(by_path) == ["schemas-migrations"]
+
+
+def test_declared_risk_only_raises_the_grade():
+    """CONTRACT section 1: a declared risk is a Tier-2 trigger; it never lowers a grade."""
+    docs = attest.intensity_hints("20\t0\tREADME.md\n", "", [])
+    assert attest.grade(docs, ["schema"]) == "high"
+    assert attest.triggers(docs, ["schema", None]) == ["schemas-migrations"]
+    migration = attest.intensity_hints("30\t0\tnotes/migrations/v1_to_v2.py\n", "", [])
+    assert attest.grade(migration, []) == "high"
+
+
+def test_every_plan_risk_maps_to_a_trigger():
+    from explain import plan
+
+    assert set(attest.RISK_TRIGGERS) == set(plan.RISKS)

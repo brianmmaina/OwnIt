@@ -230,3 +230,100 @@ def test_fold_new_revision_keeps_progress_and_adds_steps():
 
 def test_fold_of_nothing():
     assert ledger.fold([])["steps"] == {}
+
+
+def closed(batch: str, steps: list[int], fingerprint: str, grade: str = "normal") -> dict:
+    return {"type": "batch_closed", "session": "tags", "batch": batch, "steps": steps, "base": "b", "head": "h",
+            "plan_rev": "sha256:a", "fingerprint": fingerprint, "grade": grade, "triggers": []}
+
+
+def verdict(batch: str, fingerprint: str, action: str, note: str = "") -> dict:
+    return {"type": "verdict", "session": "tags", "batch": batch, "fingerprint": fingerprint, "action": action,
+            "by": "e@x", "note": note, "t": "2026-10-30T09:00:00Z"}
+
+
+def four_steps_two_batches() -> list[dict]:
+    events = [{"type": "plan_revised", "session": "tags", "plan_rev": "sha256:a", "steps": [0, 1, 2, 3, 4, 5]}]
+    for n in range(4):
+        events += [{"type": "step_started", "session": "tags", "step": n},
+                   {"type": "step_committed", "session": "tags", "step": n, "commit": f"c{n}"}]
+        if n == 1:
+            events.append(closed("B1", [0, 1], "sha256:f1"))
+    events.append(closed("B2", [2, 3], "sha256:f2"))
+    return events
+
+
+def test_fold_matches_contract_example():
+    """CONTRACT section 2: B1 verified, B2 waiting, one steer in the inbox."""
+    events = four_steps_two_batches() + [
+        verdict("B1", "sha256:f1", "verify"),
+        {"type": "steer", "session": "tags", "t": "2026-10-30T09:01:00Z", "text": "use the query helper from #2"},
+    ]
+    assert ledger.fold(events) == {
+        "session": "tags",
+        "plan_rev": "sha256:a",
+        "steps": {"0": "verified", "1": "verified", "2": "committed", "3": "committed", "4": "planned", "5": "planned"},
+        "batches": [
+            {"batch": "B1", "steps": [0, 1], "fingerprint": "sha256:f1", "grade": "normal", "state": "verified"},
+            {"batch": "B2", "steps": [2, 3], "fingerprint": "sha256:f2", "grade": "normal", "state": "unverified"},
+        ],
+        "unverified": ["B2"],
+        "inbox": [{"t": "2026-10-30T09:01:00Z", "kind": "steer", "text": "use the query helper from #2"}],
+    }
+
+
+def test_fold_two_closed_batches_are_unverified():
+    """FR-5: the state the window reads when the coder must wait on B1."""
+    assert ledger.fold(four_steps_two_batches())["unverified"] == ["B1", "B2"]
+
+
+def test_fold_patch_reclose_and_stale_verdict():
+    """FR-8, FR-11: patch keeps B1 unverified; a re-close replaces its fingerprint; the old one no longer counts."""
+    events = four_steps_two_batches() + [verdict("B1", "sha256:f1", "patch"), closed("B1", [0, 1], "sha256:f1b")]
+    state = ledger.fold(events)
+    assert [b["batch"] for b in state["batches"]] == ["B1", "B2"]
+    assert state["batches"][0]["fingerprint"] == "sha256:f1b"
+    assert state["unverified"] == ["B1", "B2"]
+
+    state = ledger.fold(events + [verdict("B1", "sha256:f1", "verify")])
+    assert state["batches"][0]["state"] == "unverified"  # stale fingerprint ignored
+
+    state = ledger.fold(events + [verdict("B1", "sha256:f1b", "verify")])
+    assert state["batches"][0]["state"] == "verified"
+    assert state["unverified"] == ["B2"]
+
+
+def test_fold_reject_then_reset():
+    """FR-10: reject puts the note in the inbox; reset sends the steps back and rejects later batches holding them."""
+    events = four_steps_two_batches() + [verdict("B1", "sha256:f1", "reject", note="wrong model")]
+    state = ledger.fold(events)
+    assert state["batches"][0]["state"] == "rejected"
+    assert state["unverified"] == ["B2"]
+    assert state["inbox"] == [{"t": "2026-10-30T09:00:00Z", "kind": "reject", "batch": "B1", "text": "wrong model"}]
+
+    events.append({"type": "reset", "session": "tags", "batch": "B1", "to": "base",
+                   "rejected_ref": "refs/explain/rejected/tags/B1", "steps": [0, 1, 2, 3]})
+    state = ledger.fold(events)
+    assert state["steps"] == {str(n): "planned" for n in range(6)}
+    assert [b["state"] for b in state["batches"]] == ["rejected", "rejected"]
+    assert state["unverified"] == []
+
+
+def test_fold_ignores_verdict_for_unknown_or_decided_batch():
+    events = four_steps_two_batches() + [verdict("B9", "sha256:f9", "verify"), verdict("B1", "sha256:f1", "verify")]
+    state = ledger.fold(events + [verdict("B1", "sha256:f1", "reject")])
+    assert state["batches"][0]["state"] == "verified"
+    assert state["inbox"] == []
+
+
+def test_fold_filters_by_session():
+    """Linked worktrees share one ledger; each session folds only its own events."""
+    other = [{"type": "plan_revised", "session": "other", "plan_rev": "sha256:z", "steps": [0]},
+             {"type": "batch_closed", "session": "other", "batch": "B1", "steps": [0], "fingerprint": "sha256:z1",
+              "grade": "low"}]
+    events = four_steps_two_batches() + other
+    state = ledger.fold(events, session="tags")
+    assert state["session"] == "tags" and state["plan_rev"] == "sha256:a"
+    assert [b["fingerprint"] for b in state["batches"]] == ["sha256:f1", "sha256:f2"]
+    assert ledger.fold(events, session="other")["steps"] == {"0": "planned"}
+    assert ledger.fold([], session="tags")["session"] == "tags"
