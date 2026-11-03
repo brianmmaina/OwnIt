@@ -7,9 +7,7 @@ from explain.errors import EXIT_GIT, ExplainError
 
 NOTES_REF = "refs/notes/explain"
 NOTES_TRACKING_REF = "refs/notes/explain-remote"
-WORK_PREFIX = "explain/work/"
-VERIFIED_PREFIX = "explain/verified/"
-REJECTED_PREFIX = "refs/explain/rejected/"
+# Branch and ref names per feature live in state.py.
 
 
 # --- salvaged: jerrylin96/git-signoff skills/git-signoff/attest.py lines 223-252 @ c892880 ---
@@ -115,21 +113,5 @@ def push_notes(repo: GitRepo, remote: str = "origin") -> tuple[bool, bool, str |
 
 
 def git_common_dir(repo: GitRepo) -> str:
-    """Absolute git common dir, shared by every linked worktree (ledger lives here)."""
+    """Absolute git common dir, shared by every linked worktree (the shared dir lives here)."""
     return os.path.abspath(os.path.join(repo.path, repo.out("rev-parse", "--git-common-dir")))
-
-
-# --- new in Explain (sprint 2 and 4) -------------------------------------
-# Pattern to follow: the commit-tree + --force-with-lease push in
-# git-signoff's _commit_target (attest.py lines 1802-1866 @ c892880).
-
-
-def promote(repo: GitRepo, session: str, head: str) -> None:
-    """Fast-forward explain/verified/<session> to head under a lease (FR-9)."""
-    raise NotImplementedError
-
-
-def reset_to_verified(repo: GitRepo, session: str, batch: str) -> str:
-    """Reset explain/work/<session> to the last verified commit; keep the old tip
-    under refs/explain/rejected/<batch>; return that ref (FR-10)."""
-    raise NotImplementedError

@@ -15,7 +15,6 @@ git diff c892880 upstream/main -- skills/git-signoff/attest.py init.py
 | `src/explain/profiles.py` | `attest.py 428-520 + profiles/*.md` | .git-signoff -> .explain; env var renamed |
 | `src/explain/signals.py` | `attest.py 523-640` | unchanged; grade() is new |
 | `src/explain/config.py` | `attest.py 777-806` | path -> .explain/config.json; DEFAULTS new |
-| `src/explain/snapshot.py` | `attest.py 1086-1163 (pattern)` | rewritten for commit ranges + plan_rev |
 | `src/explain/install.py` | `init.py 349-374` | ensure_no_symlink_in_path copied; rest is new |
 | `skills/explain-review/SKILL.md` | `skills/git-signoff/SKILL.md Explanation section` | verbatim starting point |
 | `tests/test_harness.py` | `scripts/tests/test_attest_adapters.py` | imports and env var |

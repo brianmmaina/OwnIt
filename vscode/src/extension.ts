@@ -1,9 +1,10 @@
-// Explain VS Code extension. Holds no state: it watches the ledger and calls the CLI.
-// Sprint 5: plan tree (TreeDataProvider), batch diff (vscode.diff), notes (CommentController).
-// Sprint 6: overview webview and verdict buttons.
+// Explain VS Code extension. Holds no state and never talks to a model: it watches the shared dir and
+// refs (<git-common-dir>/explain/<feature>/) and calls the CLI (docs/CONTRACT.md, contract 2).
+// MVP1: Start (explain start, then a `claude "/grill-me <feature>"` terminal docked beside the Explain view),
+// commit diff + explanation, approve / patch / reject / steer buttons (they run `explain verdict` / `explain steer`).
 import * as vscode from "vscode";
 
-const COMMANDS = ["init", "verify", "patch", "reject", "steer", "openPlan"];
+const COMMANDS = ["init", "start", "approve", "patch", "reject", "steer", "openPlan"];
 
 export function activate(context: vscode.ExtensionContext): void {
   for (const name of COMMANDS) {

@@ -9,10 +9,13 @@ import json
 import os
 import sys
 
-from explain import CONTRACT_VERSION, __version__, gitops, ledger, plan
-from explain.errors import EXIT_USAGE, ExplainError, utc_now
+from explain import CONTRACT_VERSION, __version__, gitops, plan
+from explain.errors import EXIT_USAGE, ExplainError
 
-COMMANDS = ("init", "status", "plan", "next", "commit", "verdict", "steer", "ask", "mcp")
+# docs/CONTRACT.md section 4. start/seed set a feature up, next/commit are the
+# coder's (also MCP tools), verdict/steer are the panel's, hook is the
+# PreToolUse hook, attest ends a feature.
+COMMANDS = ("init", "start", "seed", "status", "plan", "next", "commit", "verdict", "steer", "attest", "hook", "mcp")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -22,9 +25,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = p.add_subparsers(dest="command")
 
-    # "plan" has sub-subcommands: "check" and "rev".
+    # "plan" has one sub-subcommand: "check".
     # Usage: explain plan check [path]
-    #        explain plan rev [path]
     plan_parser = sub.add_parser("plan")
     plan_sub = plan_parser.add_subparsers(dest="subcommand")
 
@@ -33,11 +35,6 @@ def build_parser() -> argparse.ArgumentParser:
     check_parser = plan_sub.add_parser("check")
     check_parser.add_argument("path", nargs="?", default="plan.md")
     check_parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
-
-    # explain plan rev [path] — validate, then record revision to ledger.
-    rev_parser = plan_sub.add_parser("rev")
-    rev_parser.add_argument("path", nargs="?", default="plan.md")
-    rev_parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
 
     # All other commands (not implemented yet).
     for name in COMMANDS:
@@ -107,91 +104,6 @@ def _plan_check(args) -> int:
 
 
 # ---------------------------------------------------------------------------
-# plan rev: validate plan.md, then record the revision to the ledger
-#           if it changed since last time.
-# ---------------------------------------------------------------------------
-def _plan_rev(args) -> int:
-    # Same first steps as plan check: find repo, read file, parse, hash.
-    root = gitops.repo_root()
-    path = os.path.join(root, "plan.md") if args.path == "plan.md" else os.path.abspath(args.path)
-
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except FileNotFoundError:
-        raise ExplainError(EXIT_USAGE, f"no plan at {path}") from None
-
-    # Validate the plan. Raises ExplainError if invalid.
-    steps = plan.parse(text)
-
-    # Compute the current revision hash.
-    rev = plan.revision(text)
-
-    # The ledger lives in the git common dir (shared by all worktrees).
-    repo = gitops.GitRepo(root)
-    common_dir = gitops.git_common_dir(repo)
-
-    # Derive session name from the branch: explain/work/tags -> "tags".
-    session = _session_name(repo)
-
-    # Read all existing ledger events (Brian's code).
-    # Returns a list of dicts, one per event line in ledger.jsonl.
-    events = ledger.read(common_dir)
-
-    # Walk backwards through events to find this session's last plan_revised event.
-    # If there is none yet, previous stays None.
-    previous = None
-    for event in reversed(events):
-        if event.get("type") == "plan_revised" and event.get("session") == session:
-            previous = event.get("plan_rev")
-            break
-
-    # Only append a new event if the revision actually changed.
-    recorded = False
-    if rev != previous:
-        ledger.append(common_dir, {
-            "v": 1,                                     # event schema version
-            "t": utc_now(),                             # UTC timestamp
-            "type": "plan_revised",                     # event type
-            "session": session,                         # e.g. "tags"
-            "plan_rev": rev,                            # "sha256:abc..."
-            "steps": [step.number for step in steps],   # [0, 1, 2, ...]
-        })
-        recorded = True
-
-    # Build the success output exactly as CONTRACT section 4 specifies.
-    result = {
-        "ok": True,
-        "plan_rev": rev,
-        "previous": previous,    # null if this is the first revision
-        "recorded": recorded,    # true if we appended to the ledger
-    }
-
-    if args.json:
-        print(json.dumps(result))
-    else:
-        if recorded:
-            prev_str = previous if previous else "(none)"
-            print(f"plan revision recorded: {rev} (previous: {prev_str})")
-        else:
-            print(f"plan unchanged: {rev}")
-
-    return 0
-
-
-def _session_name(repo: gitops.GitRepo) -> str:
-    """Derive the session name from the current branch.
-
-    Branch explain/work/tags -> session "tags".
-    Any other branch name is used as-is.
-    """
-    branch = repo.out("rev-parse", "--abbrev-ref", "HEAD")
-    if branch.startswith(gitops.WORK_PREFIX):
-        return branch[len(gitops.WORK_PREFIX):]
-    return branch
-
-
-# ---------------------------------------------------------------------------
 # main: dispatch to the right command.
 # ---------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
@@ -210,10 +122,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "plan":
             if args.subcommand == "check":
                 return _plan_check(args)
-            elif args.subcommand == "rev":
-                return _plan_rev(args)
             else:
-                raise ExplainError(EXIT_USAGE, "explain plan needs 'check' or 'rev'")
+                raise ExplainError(EXIT_USAGE, "explain plan needs 'check'")
 
         # All other commands are not implemented yet.
         raise ExplainError(EXIT_USAGE, f"`explain {args.command}` is not implemented yet")

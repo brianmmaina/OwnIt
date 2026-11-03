@@ -1,12 +1,15 @@
 ---
 name: explain-review
-description: Explain one Explain batch against its plan steps (overview, then detail). Used by the explaining agent.
+description: Explain each commit on B against its plan step (overview, then detail), answer the engineer's questions, and run the signoff interview. Used by the explaining agent.
 ---
 
 # explain-review
 
-TODO (sprint 4): scope this to one batch from `batch_get`: check each commit against its plan
-step, flag deviations, grade, then explain overview -> in depth with cited lines.
+TODO (MVP1): loop on `next_commit` (call again on `waiting`). For each sha, `commit_get`, check the
+commit against its plan step, flag deviations (e.g. a file outside `touches`), then explain overview ->
+in depth with cited lines and store it with `explanation_put`. Never approve, pass or grade a commit:
+the engineer decides in the Explain panel. When the engineer interrupts with a question, answer it, then
+resume `next_commit`. Never run `explain verdict`.
 
 ## Salvaged starting point
 

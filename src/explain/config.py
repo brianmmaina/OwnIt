@@ -12,12 +12,9 @@ CONFIG_RELPATH = os.path.join(".explain", "config.json")
 BRANCH_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 
 DEFAULTS = {
-    "batch_size": 2,
-    "max_unverified_batches": 2,
-    "high_grade_window": 1,
-    "integration_branch": None,
-    "explainer_model": "claude-haiku-5-5",
-    "escalation_model": "claude-sonnet-5-5",
+    "max_unverified": 2,  # N: commits the coder may be ahead of B (approved)
+    "high_grade_window": 1,  # deferred past MVP1
+    "integration_branch": None,  # the target branch; None means origin/HEAD
 }
 
 

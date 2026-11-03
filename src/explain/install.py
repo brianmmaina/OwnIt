@@ -1,4 +1,9 @@
-"""`explain init`: config, .mcp.json, git pre-commit hook, Claude Code hook, skills (FR-17).
+"""`explain init`: config, .mcp.json, Claude Code hook, skills (FR-17).
+
+Explain latches onto the engineer's own harness (docs/FLOW.md "Hosting the
+agents"): .mcp.json registers `explain mcp`, and .claude/settings.json gets a
+PreToolUse hook running `explain hook`, which denies a tool call when
+scoping.md changed since the coder last saw it, or when it runs `explain verdict`.
 
 Pattern source: init.py lines 257-700 @ c892880 (detect_git_context,
 validate_policy_a, vendor_skill). Only the symlink guard is copied so far.
@@ -38,5 +43,6 @@ def ensure_no_symlink_in_path(repo_root: Path, target: Path) -> None:
 
 
 def run_init(repo_root: Path) -> list[Path]:
-    """Write every file explain init owns; return the paths written."""
+    """Write .explain/config.json, .mcp.json, the PreToolUse hook and the
+    skills; return the paths written."""
     raise NotImplementedError

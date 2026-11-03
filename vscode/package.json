@@ -1,7 +1,7 @@
 {
   "name": "explain-vscode",
   "displayName": "Explain",
-  "description": "Review agent-written code batch by batch, with explanations.",
+  "description": "Review agent-written code commit by commit, with explanations.",
   "version": "0.0.1",
   "publisher": "explain-lab",
   "private": true,
@@ -42,7 +42,7 @@
         },
         {
           "id": "explain.overview",
-          "name": "Batch",
+          "name": "Commit",
           "type": "webview"
         }
       ]
@@ -53,16 +53,20 @@
         "title": "Explain: Initialize Repository"
       },
       {
-        "command": "explain.verify",
-        "title": "Explain: Verify Batch"
+        "command": "explain.start",
+        "title": "Explain: Start a Feature"
+      },
+      {
+        "command": "explain.approve",
+        "title": "Explain: Approve Commit"
       },
       {
         "command": "explain.patch",
-        "title": "Explain: Patch Batch"
+        "title": "Explain: Patch Commit"
       },
       {
         "command": "explain.reject",
-        "title": "Explain: Reject Batch"
+        "title": "Explain: Reject Commit"
       },
       {
         "command": "explain.steer",

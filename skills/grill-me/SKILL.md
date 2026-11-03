@@ -216,33 +216,35 @@ show again. Repeat until approved.
 
 ### Writing and validating the file
 
+The skill is started as `/grill-me <feature>` (the panel's Start button runs
+`explain start <feature>` first). The plan lives in the feature's shared dir,
+not the repository root, so it never touches the engineer's checkout:
+`$(git rev-parse --git-common-dir)/explain/<feature>/plan.md`.
+
 Once approved:
 
-1. Write `plan.md` to the repository root using the Write tool.
-2. Run `explain plan check plan.md --json` using the Bash tool.
+1. Write `plan.md` to that path using the Write tool.
+2. Run `explain plan check <path> --json` using the Bash tool.
 3. Read the JSON output:
-   - `"ok": true` — the plan is valid. Tell the engineer:
-     "Plan written and validated. Run `explain plan rev` when you are ready
-     to record it to the ledger."
    - `"ok": false` — the plan has a format error. Read the `"error"` field,
      fix `plan.md` to correct the problem, and run `explain plan check`
      again. Repeat until it passes. Do not ask the engineer to debug format
      problems the skill caused.
+   - `"ok": true` — the plan is valid. Run `explain seed <feature> --json`.
+     That copies the approved plan into `scoping.md`, the coding agent's
+     only input. Then tell the engineer:
+     "Plan approved and seeded. The coding agent can start."
 
-Do not run `explain plan rev`. That records the plan to the ledger and is
-a deliberate action the engineer or the next step in the pipeline triggers.
-
-The session name used by `explain plan rev` is derived automatically from
-the current git branch (`explain/work/<session>` -> `<session>`).
+Run `explain seed` only after the engineer's explicit Gate 2 approval. It
+refuses when the feature is already seeded.
 
 ---
 
 ## 5. What this skill does NOT do
 
-- Does not call any Python module (`plan.py`, `ledger.py`) directly.
-- Does not write to the ledger.
+- Does not call any Python module (`plan.py`, `scoping.py`) directly.
+- Does not write `scoping.md` itself; `explain seed` does.
 - Does not call MCP tools (`plan_next`, `commit_step`, etc.).
-- Does not run `explain plan rev`.
 - Does not edit code or write tests.
 - Does not reveal its private codebase analysis to the engineer.
 - Does not skip axes or de-escalate interview depth.
