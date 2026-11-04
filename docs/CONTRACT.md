@@ -1,4 +1,4 @@
-# Contract v2
+# Contract v3
 
 The interface between the core, the agents (MCP), the VS Code extension (CLI + shared dir) and the skills.
 Any breaking change bumps `CONTRACT_VERSION` in `src/explain/__init__.py`. Adding an optional field is not breaking;
@@ -6,7 +6,11 @@ renaming, removing or changing the meaning of one is. The extension refuses to r
 `explain --version --json` reports a contract it does not know (NFR-8).
 
 v2 replaces the ledger with refs and a shared dir, and batches with single commits. The design behind it is
-`docs/FLOW.md`. Sections marked *(MVP1)* are scaffolded but not implemented yet.
+`docs/FLOW.md`. In MVP1 both agents use the CLI (section 4) from Bash; the MCP tools (section 3) come later.
+
+v3 adds what the panel draws: `status` reports the whole history, rejected commits, `done` and the interview;
+`explain show` reports one commit's impact; `explain interview` records the signoff summary, and `attest` reads it
+when `--summary` is left out. Explanations end with `## What could break` and `## Notes`.
 
 ## 1. plan.md
 
@@ -67,7 +71,7 @@ A declared risk can only raise the grade, never lower it.
 CRLF and CR line endings are converted to LF. So the same plan has the same revision on every OS.
 Any other edit, even whitespace, is a new revision. The attestation commit records it in `Explain-Plan`.
 
-## 2. State *(MVP1)*
+## 2. State
 
 Per feature `<f>` (lower case, `[a-z0-9][a-z0-9._-]*`), all names from `explain.state`:
 
@@ -76,18 +80,23 @@ Per feature `<f>` (lower case, `[a-z0-9][a-z0-9._-]*`), all names from `explain.
 | B | `refs/heads/explain/<f>` | approved commits only; becomes the PR |
 | A | `refs/heads/explain-work/<f>` | commits the coder has written |
 
-B is an ancestor of A. Commits awaiting review are those in `B..A`. Only an approval moves B forward; a reject
-resets A to B. Every ref move is `git update-ref <ref> <new> <old>`; when the ref moved in between, the command
-fails with `EXIT_STALE`.
+B is an ancestor of A. Commits awaiting review are those in `B..A`, and they are reviewed oldest first. After
+each verdict B moves forward over every commit that is approved, or patched with its entry resolved, and stops at
+the first that is neither. A reject resets A to the rejected commit's parent: what came after it was unreviewed.
+Ref moves are compare-and-swap (`git update-ref <ref> <new> <old>`); a ref that moved fails with `EXIT_STALE`.
 
 **Shared dir.** `<git-common-dir>/explain/<f>/`, shared by every worktree. Only the core writes there, under
 `<shared>/explain.lock` (`explain.lock.locked`).
 
 ```
+target               "<target branch> <base sha>", written by start
 plan.md              written by grill-me, approved at Gate 2
 scoping.md           the coder's only input
 commits/<sha>.md     explanation and verdict for one commit
-seen                 hash of scoping.md the coder last saw
+seen                 hash of scoping.md the coder last read
+interview.md         the explainer's signoff summary, from `explain interview`
+coder.json           {"message", "t", "tool", "command"} while the coder waits on the engineer (`explain hook`)
+coder-last.json      the coder's latest tool call (`explain hook`), named in coder.json
 work/                worktree for A
 ```
 
@@ -97,9 +106,11 @@ work/                worktree for A
 # Scoping: <plan title>
 
 ## Plan
+
 <the approved plan.md, verbatim>
 
 ## Open
+
 ### S3 patch #3 abc1234 (bmmaina@bu.edu)
 <note>
 
@@ -107,20 +118,42 @@ work/                worktree for A
 <note>
 
 ## Resolved
-### S1 reject #2 def5678, redone as 9ab0cde
+
+### S1 reject #2 def5678 (bmmaina@bu.edu) -> 9ab0cde
+<note>
 ```
 
 Entry ids run `S1, S2, …` and are never reused. Kinds are `patch`, `reject` (both name the step and commit) and
-`steer`. An entry moves to Resolved when a commit naming it in `Explain-Resolves` is approved.
+`steer`. An entry moves to Resolved when a commit naming it in `Explain-Resolves` is approved; approving a fix to
+a fix resolves both. Steers stay open: they are standing instructions. A note line may not start with `#`.
 
-**Trailers** on every coder commit:
+**commits/<sha>.md.**
+
+```markdown
+# Commit 3b248a5 (step #1)
+
+## Explanation
+
+<from `explain explanation`, or _not explained yet_; ends with `## What could break` and
+`## Notes`, one `- <path>:<line>: <text>` per changed hunk, which `explain show` returns as `notes`>
+
+## Verdict
+
+patch by bmmaina@bu.edu 2026-11-03T10:24:00Z -> S1
+```
+
+The verdict line (`<action> by <email> <utc>[ -> S<n>]`, or `_awaiting review_`) is the only machine-read part.
+
+**Trailers** on every coder commit (`explain commit` writes them):
 
 ```
 Explain-Step: #3
 Explain-Resolves: S3        (fix and redo commits only)
 ```
 
-## 3. MCP tools (`explain mcp`, stdio) *(MVP1)*
+## 3. MCP tools (`explain mcp`, stdio) *(later)*
+
+Not in MVP1: the agents call the CLI in section 4. This is the intended shape once they move to MCP.
 
 Every tool returns one JSON object as text content. Refusals are normal results with `ok: false`, not MCP errors.
 A waiting tool returns `{"ok": true, "action": "waiting"}` after about 60 s so a call never hits the harness's tool
@@ -187,17 +220,22 @@ The process exits with that `code`.
 
 | Command | Success fields |
 | --- | --- |
-| `explain --version --json` | `{"version": "0.0.1", "contract": 2}` (no `ok`) |
+| `explain --version --json` | `{"version": "0.0.1", "contract": 3}` (no `ok`) |
 | `explain plan check [path] --json` | `{"ok": true, "plan_rev": "sha256:…", "steps": [{"number": 0, "title": "…", "intent": "…", "touches": [], "acceptance": "", "depends_on": [], "risk": null}]}` |
-| `explain init --json` *(MVP1)* | `{"ok": true, "written": ["…"]}` |
-| `explain start <f> --json` *(MVP1)* | `{"ok": true, "feature": "tags", "target": "main", "refs": {"b": "<sha>", "a": "<sha>"}, "shared": "…", "worktree": "…"}` |
-| `explain seed <f> --json` *(MVP1)* | `{"ok": true, "scoping": "…", "plan_rev": "sha256:…"}` |
-| `explain status --json` *(MVP1)* | `{"ok": true, "feature": "tags", "refs": {…}, "unreviewed": 1, "max": 2, "open": [<entries>]}` |
-| `explain next --json` *(MVP1)* | same object as `plan_next()` |
-| `explain commit <step> --json` *(MVP1)* | same object as `commit_step()` |
-| `explain verdict <sha> --action approve\|patch\|reject [--note <text>] --json` *(MVP1)* | `{"ok": true, "commit": "<sha>", "action": "patch", "entry": "S3" \| null, "b": "<sha>"}` |
-| `explain steer <text> --json` *(MVP1)* | `{"ok": true, "entry": "S4"}` |
-| `explain attest [--practice] --json` *(MVP1, shape open)* | `{"ok": true, "commit": "<sha>", "note": true, "pushed": true}` |
-| `explain hook` *(MVP1)* | Claude Code `PreToolUse` hook: reads the hook JSON on stdin, prints the hook decision |
+| `explain init [--commit] --json` | `{"ok": true, "written": ["…"], "committed": "<sha>" \| null}`. `--commit` commits the config, settings and skills. `.explain/config.json` if missing, the PreToolUse hook and the coder's allow list (`install.ALLOW`) merged into `.claude/settings.json`, the skills in `.claude/skills/` |
+| `explain discard <f> --json` | engineer. Removes B, A, A's worktree and the shared dir: `{"feature", "removed": ["…"]}` |
+| `explain allow <rule> --json` | engineer. Adds a permission rule (e.g. `Bash(pytest:*)`) to `.claude/settings.local.json` in A's worktree, ignored through `info/exclude`: `{"rule", "settings"}` |
+| `explain start <f> --json` | `{"ok": true, "feature": "tags", "target": "main", "refs": {"b": "<sha>", "a": "<sha>"}, "shared": "…", "worktree": "…"}`. Refused while `.claude/` has uncommitted changes |
+| `explain seed <f> --json` *(Davide)* | `{"ok": true, "scoping": "…", "plan_rev": "sha256:…"}`; calls `scoping.seed(shared, plan_text)` |
+| `explain status --json` | `{"ok": true, "feature": "tags", "target": "main", "refs": {"b", "a"}, "pending": [<row>], "history": [<row> + "on_b"], "open": [<entry>], "rejected": [<entry>], "done": false, "interview": {"assessment", "b", "t", "summary", "current"} \| null, "coder": {"message", "t", "tool", "command"} \| null, "progress": {"total", "on_b", "working_on": {"kind": "fix", "entry"} \| {"kind": "waiting"} \| {"kind": "step", "number", "title"} \| null}, "window": {"unreviewed": 1, "max": 2}}`. A row is `{"commit", "step", "resolves", "subject", "explained", "verdict"}`; `pending` is `B..A`, `history` is `base..A`; `rejected` lists every reject entry, open or resolved; `done` means every plan step is committed, B = A and no patch or reject is open |
+| `explain show <sha> --json` | `{"ok": true, "commit", "parent", "subject", "step", "resolves", "title", "explanation", "notes": [{"file", "line", "text"}], "verdict", "files": [{"path", "status": "added\|modified\|deleted", "added", "removed"}], "symbols": [{"name", "kind", "file", "line", "end", "change": "new\|edited"}], "used_by": [{"symbol", "file", "line", "text"}], "tests": {"changed", "covering"}, "plan": {"depends_on", "needed_by", "touches", "outside_touches"}}`. Symbols come from Python's `ast`; `used_by` is `git grep -w` in the commit's tree |
+| `explain next [--wait <s>] --json` | coder. `{"action": "fix", "entry": <entry>, "steers": [<entry>]}`, `{"action": "go", "step": {"number", "title", "intent", "touches", "acceptance", "depends_on", "risk"}, "steers": […]}`, `{"action": "waiting", "reason": "…"}` (after waiting up to `--wait`, default 60 s), `{"action": "done"}` |
+| `explain commit <step> -m <msg> [--resolves S<n>] --json` | coder. Commits A's worktree with the trailers: `{"step": 4, "commit": "<sha>", "resolves": null}`. A new step is refused (`EXIT_STALE`) while the window is full; a fix never is |
+| `explain explanation <sha> --json` | explain agent; text on stdin. `{"commit": "<sha>"}` |
+| `explain interview --assessment pass\|fail --summary <text> --json` | explain agent. Writes `interview.md`: `{"assessment", "b", "t", "summary"}`. The interview is `current` while B stays at `b` |
+| `explain verdict <sha> approve\|patch\|reject [--note <text>] --json` | engineer. `{"commit": "<sha>", "action": "patch", "entry": "S3" \| null, "b": "<sha>"}`. Only the next commit in `B..A` (`EXIT_STALE` otherwise); patch and reject need `--note` |
+| `explain steer <text> --json` | engineer. `{"entry": "S4"}` |
+| `explain attest --interview passed\|failed [--summary <text>] [--no-push] --json` | engineer. Without `--summary`, uses `interview.md` (`EXIT_USAGE` if none, `EXIT_STALE` if not current). `{"commit": "<sha>", "note": true, "pushed": true, "pr": "<url>" \| null, "compare": "<url>" \| null, "body": "…", "messages": […]}`. Refused unless `B..A` is empty and no patch/reject is open; `failed` is refused. Pushes B and `refs/notes/explain` when `origin` exists, then runs `gh pr create` when `gh` is installed |
+| `explain hook` | Claude Code hooks. Notification in the coder's worktree writes `coder.json`; PostToolUse, UserPromptSubmit and Stop remove it. As the `PreToolUse` hook it reads the hook JSON on stdin; prints a deny decision or nothing. Denies `explain verdict` / `attest` / `discard` / `allow` from agents, and the coder's first call after `scoping.md` changed (`explain next` passes) |
 
-`plan check` defaults to `plan.md` in the repository root and writes nothing. `patch` and `reject` need `--note`.
+`plan check` defaults to `plan.md` in the repository root and writes nothing.

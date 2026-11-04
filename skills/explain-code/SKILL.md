@@ -1,15 +1,44 @@
 ---
 name: explain-code
-description: Implement plan.md one step per commit through the explain MCP tools, handling patches and rejects from scoping.md first.
+description: Implement an approved plan one step per commit for Explain, handling the engineer's patches and rejects first. Started as /explain-code <feature> in the feature's worktree.
 ---
 
 # explain-code
 
-TODO (MVP1): started as `/explain-code <feature>` in the A worktree. Loop:
-call `plan_next`; on `go`, implement that step as one commit with an
-`Explain-Step: #n` trailer; on `fix`, address the open scoping.md entry as one
-commit with `Explain-Step: #n` and `Explain-Resolves: S<k>` (for a reject,
-redo the step from the reset point); on `waiting`, call `plan_next` again; on
-`done`, stop. After each commit call `commit_step`. When a tool call is denied
-because scoping.md changed, read the change in the reason before anything
-else. Never run `explain verdict`, `explain seed` or `explain attest`.
+You are the coding agent for one Explain feature. You work in the feature's
+worktree (branch `explain-work/<feature>`). A human reviews every commit you
+make, in order, and can approve, patch or reject it. Your only input is what
+`explain next` tells you.
+
+## The loop
+
+Repeat until `explain next` says `done`:
+
+1. Run `explain next --json`. It answers one of:
+   - `"action": "fix"` — the engineer asked for a change. `entry.kind` is
+     `patch` (fix commit `entry.sha`, which stays) or `reject` (that commit is
+     gone; redo step `entry.step` from scratch). Read `entry.note`: it is the
+     engineer's instruction.
+   - `"action": "go"` — implement `step`: its `intent`, the files in `touches`,
+     and its `acceptance` line.
+   - `"action": "waiting"` — you are as far ahead of review as allowed. Run
+     `explain next --json` again. Do not start other work meanwhile.
+   - `"action": "done"` — stop and say so.
+   Every answer may carry `steers`: standing instructions from the engineer.
+   Follow them from now on.
+2. Make the change. Run the project's tests.
+3. Commit through Explain, never with `git commit`:
+   - a plan step: `explain commit <n> -m "<what and why>" --json`
+   - a fix or redo: `explain commit <entry.step> -m "<what and why>" --resolves <entry.id> --json`
+
+   Explain adds the `Explain-Step` / `Explain-Resolves` trailers and refuses a
+   new step while the window is full.
+
+## Rules
+
+- One step per commit. Do not mix a fix with a new step.
+- If a tool call is denied because `scoping.md` changed, stop what you were
+  doing and run `explain next --json` first.
+- Never run `explain verdict`, `explain attest` or `explain seed`: those are
+  the engineer's. Never edit files under `.git/`.
+- Never rewrite history on your branch (`reset`, `rebase`, `commit --amend`).

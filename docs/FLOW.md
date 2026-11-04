@@ -84,16 +84,16 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
 - **Input:** `scoping.md` only (plan, patches, rejections, steers).
 - **Output:** commits on A.
 - **Who:** coding agent, via the `explain-code` skill.
-- **Loop:** `plan_next()` answers go / wait / done; code the step; commit; `commit_step()` records it and refuses
-  without the trailer or when the window is full.
+- **Loop:** `explain next` answers fix / go / waiting / done; code it; `explain commit` makes the commit itself
+  (with the trailers) and refuses a new step when the window is full. The coder never runs `git commit`.
 - **Decided:**
   - Any `scoping.md` update reaches the coder (see "Waking the agents"). This replaces `inbox()`.
-  - Before the next plan step, the coder handles every open patch and reject. `plan_next()` returns them first.
-  - On a full window, `plan_next()` waits instead of answering "wait", so the coder is never idle (see "Waking
-    the agents").
+  - Before the next plan step, the coder handles every open patch and reject. `explain next` returns them first.
+  - On a full window, `explain next` waits (up to a minute, then says "waiting"), so the coder is never idle (see
+    "Waking the agents").
   - A fix commit is allowed even when the window is full; otherwise the coder and B wait on each other.
-- **Code:** `mcp_server.py` (stub, keep the tool shapes), `window.py` (stub; count commits, not batches),
-  `config.py` (`batch_size` goes; N = `max_unverified`), `skills/explain-code` (TODO, write against this design).
+- **Code:** `coder.py` (`next_action`, `commit`), `window.py`, `config.py` (N = `max_unverified`),
+  `skills/explain-code`. MCP tools come after MVP1.
 - **Open:** keep `high_grade_window` (window of 1 after a high-risk commit)? When the window is full, always stop,
   or allow an independent step?
 
@@ -113,8 +113,8 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
 - **Input:** the commit diff, its plan step (from the trailer), check results.
 - **Output:** an explanation per commit sha in the shared dir. At Attest it goes into the git note on the
   attestation commit, so it travels with B.
-- **Who:** explain agent, a real Claude Code session (decided). It writes the explanation through the
-  `explanation_put` MCP tool.
+- **Who:** explain agent, a real Claude Code session (decided). It finds unexplained commits with
+  `explain status` and stores each explanation with `explain explanation <sha>` (text on stdin).
 - **Per commit:** signals (grade, triggers) → checks (lint, affected tests) → explanation.
 - **Decided:** checks finish before the explanation starts. High-grade commits use `escalation_model`.
 - **Code:** `signals.py` (built, keep), `checks.py` (stub), `skills/explain-review` (TODO, the salvaged
@@ -144,8 +144,9 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
 ## 8. Reject
 
 - **Does:** removes commit #k and everything after it, and has the coder redo them.
-- **Steps:** reset A to B; write the rejection and reason to `scoping.md`; the coder sees it before
-  its next tool call and redoes from step #k.
+- **Steps:** write the rejection and reason to `scoping.md`; reset A to #k's parent (commits before #k that are
+  reviewed but not yet on B, say approved behind a patch, are kept); the coder sees it before its next tool call
+  and redoes step #k with `--resolves`.
 - **Why it is safe:** reviews are in order, so everything after #k is unreviewed. No approved work is lost and no
   revert is needed. The most a reject can throw away is N commits.
 
@@ -246,56 +247,55 @@ Reuse the existing parser in plan.py instead of a new one.
 
 Explain does not run a model. Both agents are ordinary sessions of the engineer's own agent tool (Claude Code
 first; `harness.py` already has Codex and Gemini adapters), under the engineer's own login and subscription. No API
-key. Explain adds only what the harness already supports: skills, an MCP server (`explain mcp`) and hooks.
+key. Explain adds only what the harness already supports: skills and a hook. In MVP1 the agents call the CLI from
+Bash; an MCP server (`explain mcp`) can come later.
 
-- **Explain agent:** a Claude Code session in the main checkout, with grill-me and explain-review. The engineer
-  chats with it there, next to the Explain panel.
-- **Coding agent:** a Claude Code session in the A worktree, with explain-code.
-- **Explain panel (extension):** diff, explanation, check results, approve / patch / reject / steer. It calls the
-  CLI and watches the shared dir and refs. It never talks to a model.
-- The coder cannot record verdicts: no verdict MCP tool, and the `PreToolUse` hook denies any shell command running
-  `explain verdict`.
-- **Chat in the panel.** The panel cannot run the model, but it can drive the engineer's session in a terminal the
-  extension opened:
-  - **MVP1, docked terminal:** the extension opens the explain agent's terminal in the editor area beside the
-    Explain view, so the two read as one panel. No relay, nothing fragile.
-  - **Next, panel chat box:** the extension types the engineer's message into that terminal (`terminal.sendText`);
-    Claude Code queues it while the agent is busy, e.g. waiting in `next_commit()`. The skill sends each reply
-    through a `reply_put` MCP tool too, which the panel shows, so the terminal can stay collapsed. Risk: typing is
-    blind, and text plus Enter landing on a permission prompt would answer it. So send only what the engineer
-    typed (never automated wake-ups), pre-approve the explain agent's tools, and spike it before building.
-  - **Later:** channels, once out of research preview, as a supported way to push messages in.
+- **Explain agent:** a background Claude Code session (`claude -p`, stream-json in and out) that the extension
+  starts in the main checkout with a fixed read-only tool list. The engineer sees it only as the Explainer chat in
+  the panel; the extension also sends it "New commits to explain." and "Ready to sign off." itself.
+- **Coding agent:** an interactive Claude Code session in the A worktree, with explain-code, in a terminal in the
+  bottom panel. Started with `--permission-mode acceptEdits` (every edit is reviewed as a commit anyway);
+  `explain init` allows its routine commands, so the terminal only asks the engineer about unusual ones.
+- **Explain panel (extension):** the left sidebar holds Commits (the B/A graph) and Review (explanation, impact,
+  approve / patch / reject); the Explainer chat is an editor column on the right. Clicking a file opens VS Code's diff in the middle,
+  with the explanation's Notes pinned to the changed lines as comment threads. It calls the CLI; it runs the
+  explain agent but never calls a model API itself.
+- Agents cannot record verdicts or attest: the `PreToolUse` hook denies any shell command running
+  `explain verdict` or `explain attest`.
+- **Open question (raise with Jerry):** earlier we rejected running `claude -p` from the extension as a gray area
+  for login use by third-party tools. MVP1 v2 does it for the explain agent only, on the engineer's own machine
+  and own installed Claude Code, because the chat has to live in the panel. If that is not acceptable, the
+  fallback is the docked terminal from v1 (the Review and Commits views do not change).
 - **Rejected alternatives:** hosting agents with the Agent SDK (needs an API key per engineer, hurts adoption);
-  running the user's `claude -p` hidden from the extension (a gray area for login use by third-party tools);
-  channels / cross-session messaging (research preview, undocumented format; revisit later, it could bring the
-  chat into the panel).
+  typing into a terminal with `terminal.sendText` (blind, and Enter can answer a permission prompt); channels /
+  cross-session messaging (research preview, undocumented format).
 
 ## Waking the agents
 
 No supported way exists to message an already-running session, and hooks fire only while an agent is working. So
-an agent is never left idle: when it has nothing to do, it sits inside an MCP tool call that waits.
+the coder is never left idle: when it has nothing to do, it sits in a command that waits.
 
 | Event | Noticed by | Then |
 | --- | --- | --- |
-| Window full | `plan_next()` | Waits until the window opens or `scoping.md` changes, then answers go or fix. Returns "still waiting, call again" about once a minute so it never hits a tool timeout |
-| Coder commits | `commit_step` checks trailer and window, records it on A | The explain agent's waiting `next_commit()` returns the new sha |
-| `scoping.md` changes while the coder works | `PreToolUse` hook compares the hash with `seen` | Denies that tool call with the change as the reason, updates `seen`. The stale action never runs |
+| Window full | `explain next` | Waits until the window opens or a fix is needed, then answers fix or go. Says "waiting" after a minute; the skill runs it again |
+| Coder commits | `explain commit` checks the window, commits on A | `explain status` lists it as unexplained; the explain agent picks it up |
+| `scoping.md` changes while the coder works | `PreToolUse` hook compares the hash with `seen` | Denies that tool call with the change as the reason, updates `seen`. The stale action never runs (`explain next` passes) |
 
 Hook context alone would arrive one call late (the model reads it after the hooked call runs), hence deny.
-To ask the explain agent something while it waits in `next_commit()`, the engineer interrupts (Esc); its skill
-says to resume waiting afterwards.
+The explain agent needs no waiting command: the extension polls `explain status` and, when a commit is
+unexplained and the agent is idle, sends it "New commits to explain."; when `done` turns true, "Ready to sign off."
 
 ## Startup
 
-- **Once per repo, `explain init`:** `.explain/config.json` (target branch, N), `.mcp.json` (the `explain mcp`
-  server), the Claude Code `PreToolUse` hook, skills. This is `install.py`'s original job.
+- **Once per repo, `explain init`:** `.explain/config.json` (target branch, N) if missing, the Claude Code
+  `PreToolUse` hook merged into `.claude/settings.json`, and the skills in `.claude/skills/`.
 - **Once per feature, the panel's Start button:**
   1. `explain start <feature>`: resolve the target branch; create B and A at its tip; add the A
      worktree; create the shared dir.
-  2. The extension opens a VS Code terminal running `claude "/grill-me"` in the main checkout, docked beside the
-     Explain view.
-  3. On gate approval, `explain seed <feature>` writes `scoping.md`, and the extension opens a second terminal
-     running `claude "/explain-code"` in the A worktree.
+  2. Planning: grill-me in the main checkout (Davide's half), or an existing plan.md.
+  3. On gate approval, `explain seed <feature>` writes `scoping.md`; the extension opens the coder's terminal on
+     the right (`claude --permission-mode acceptEdits "/explain-code <f>"` in the A worktree) and starts the
+     explain agent in the background (`/explain-review <f>`).
 
   Opening a terminal is only a convenience: the engineer can run the same commands by hand, in any harness.
 
@@ -312,17 +312,9 @@ current branch when it is an explain branch.
 - **§2 Ledger → State:** the two branches and their names; the shared dir layout; the `scoping.md` format; the
   `Explain-Step` and `Explain-Resolves` trailers; the `commits/<sha>.md` format. Ref moves use
   `git update-ref <ref> <new> <old>`, so a concurrent move fails as `EXIT_STALE`.
-- **§3 MCP tools:**
-  - Coder: `plan_next()` (go / fix / waiting / done; waits while the window is full; fix carries the open
-    scoping entry), `commit_step(step)` (a fix commit is accepted with a full window; never moves B).
-  - Explain agent: `next_commit()` (waits for the next unexplained commit in B..A), `commit_get(sha)` (diff, plan step,
-    signals), `explanation_put(sha, text)`.
-  - Removed: `inbox`, `batch_get`. Still no verdict tool.
-- **§4 CLI:**
-  - New: `start <feature>`, `seed <feature>`, `attest` (shape to map).
-  - Changed: `status` (refs, window, open entries); `verdict <sha> --action approve|patch|reject [--note]` (in order
-    only; reject resets A and B; patch and reject write `scoping.md`); `steer <text>` writes `scoping.md`.
-  - Removed: `plan rev`, `ask` (questions go to the explain agent's session).
+- **§3 MCP tools:** later. The intended shape is kept in the contract; MVP1 agents use the CLI.
+- **§4 CLI (MVP1, built):** `init`, `start`, `status`, `next`, `commit`, `explanation`, `verdict`, `steer`,
+  `attest`, `hook`; `seed` is Davide's. Removed: `plan rev`, `ask`.
   - Exit codes: `EXIT_STALE` loses "ledger lock timeout"; `EXIT_GIT` loses "ledger corrupt".
 
 ## Feedback log
@@ -333,6 +325,24 @@ current branch when it is an explain branch.
   engineer's own Claude Code, woken by waiting MCP tools. Chat moves from the panel to the agent's session.
 - **Chat should still feel like the panel** (Brian). MVP1 docks the agent's terminal beside the Explain view; a
   relayed chat box in the panel comes next, after a spike.
+- **Make it native, not a bunch of terminals** (Brian, after the first dev run). Explain sidebar on the left
+  (graph, review, explainer chat), diff in the middle with notes on the changed lines, coder terminal on the right
+  so the engineer answers its permission prompts. Per-commit Impact (`explain show`). Interview starts by itself
+  when everything is approved; the explainer records its summary (`explain interview`) and Attest uses it.
+- **Visibility; review one by one; the chat walks you through** (Brian, second dev run). Chat moved to the bottom
+  panel; selecting a commit opens its diff in the middle; Review says "Commit N of M". Explaining is background
+  work, hidden unless "Show activity" is on; as each commit comes up, the explainer gives a short walkthrough
+  (what, where to look as `path:line` links, what could break, one check question) and waits.
+- **Easy to use** (Brian). Discard a feature in one click; `explain init --commit` commits the setup and
+  `explain start` refuses while `.claude/` is uncommitted (a feature would get a coder without the hooks); a count
+  on the Explain icon; plan progress and what the coder is doing; keyboard review (A/P/R, J/K, Enter); one Start
+  form; the coder banner names the command it asks about and offers "Always allow", written per feature to an
+  ignored `settings.local.json` (`explain allow`, engineer only). Trusting the repo once covers the coder's worktree.
+- **The explanation comes from the chat** (Brian). When a commit comes up (or is clicked), the panel posts the
+  explainer's stored explanation into the chat as its message, then the explainer follows up with where to look
+  and a check question. Review keeps only the title, buttons, files and impact.
+- **Layout, third pass** (Brian). Coder terminal in the bottom panel; Explainer chat as the right editor column;
+  diff in the middle; the Explain sidebar is widened once so Review has room.
 
 ## Code impact
 
@@ -344,15 +354,18 @@ What MVP1 does to each part of the repo. Deferred items stay as they are until a
 | `harness.py` | keep | Unchanged; used by field-study logs |
 | `profiles.py` | keep | Unchanged; grill-me reads it |
 | `plan.py` | keep | `parse` unchanged; `revision` feeds the `Explain-Plan` trailer |
-| `signals.py` | keep | `grade`/`triggers` feed `commit_get`; `high_grade_window` deferred |
+| `signals.py` | keep | Unused in MVP1; grading and `high_grade_window` come later |
 | `checks.py` | keep (stub) | Deferred; explanations say "no checks ran" |
 | `config.py` | change | Drop `batch_size`; `max_unverified_batches` becomes `max_unverified`; model keys unused (the harness picks the model) |
 | `gitops.py` | change | Keep `GitRepo`, notes helpers, rollback, `push_notes`; old prefixes and `promote`/`reset_to_verified` give way to `state.py` |
 | `window.py` | change | Count commits in B..A instead of unverified batches |
 | `verdict.py` | change | Bind to a commit sha; approve / patch / reject; writes the verdict and the `scoping.md` entry; moves or resets refs |
-| `mcp_server.py` | change | Tools: `plan_next`, `commit_step`, `next_commit`, `commit_get`, `explanation_put` |
+| `mcp_server.py` | later | Stub; MVP1 agents use the CLI |
+| `commits.py` | new | `commits/<sha>.md` (explanation, verdict line), trailers, `status` |
+| `coder.py` | new | `explain next` / `explain commit` |
+| `hook.py` | new | The PreToolUse hook |
 | `cli.py` | change | Add `start`, `seed`, `attest`, `hook`; `verdict` on a sha; drop `plan rev`, `ask`; contract 2 |
-| `install.py` | change | `run_init` writes config, `.mcp.json`, the `PreToolUse` hook (`explain hook`), skills |
+| `install.py` | change | `run_init` writes config, the `PreToolUse` hook (`explain hook`), skills |
 | `state.py` | new | Feature names, ref names, shared dir paths, compare-and-swap ref moves, `start` |
 | `scoping.py` | new | Seed, add entry, resolve entry, read open entries; trailer parsing |
 | `attest.py` | new | Attestation commit (empty tree, trailers) and note |
@@ -361,8 +374,8 @@ What MVP1 does to each part of the repo. Deferred items stay as they are until a
 | `snapshot.py` | delete | The commit sha is the fingerprint |
 | `explainer.py` | delete | The explain agent is the engineer's own session |
 | `skills/*` | change | grill-me writes `plan.md` to the shared dir; `explain-code` and `explain-review` written for this flow |
-| `vscode/` | change | Commands: start, approve, patch, reject, steer, openPlan; dock the explain terminal |
+| `vscode/` | change | Sidebar views (Commits graph, Review, Explainer chat), diff with note threads, coder terminal on the right, background explain agent |
 | `tests/` | change | Drop `test_ledger.py`; rewrite `test_verdict.py`; update `test_scaffold.py` module list and contract version |
 
 The `explain hook` command is the `PreToolUse` hook: it reads the hook JSON on stdin and denies the call when
-`scoping.md` changed since `seen`, or when the command runs `explain verdict`.
+`scoping.md` changed since `seen`, or when the command runs `explain verdict` or `explain attest`.
