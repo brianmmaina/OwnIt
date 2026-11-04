@@ -1,0 +1,63 @@
+"""interview.md: the explainer's summary of the signoff interview.
+
+The explain agent records it with `explain interview` when the interview ends;
+`explain attest` uses it as the record when no --summary is given. Passing is
+still the engineer's call: the assessment is the agent's opinion, and only the
+engineer runs attest.
+
+    # Interview
+
+    assessment: pass
+    b: <B's sha when the interview ended>
+    t: 2026-11-04T10:00:00Z
+
+    <summary>
+
+An interview is about the code as it was: once B moves, it is stale.
+"""
+
+import os
+import re
+
+from explain import lock, state
+from explain.errors import EXIT_USAGE, ExplainError, utc_now
+from explain.gitops import GitRepo
+
+ASSESSMENTS = ("pass", "fail")
+_FIELD = re.compile(r"^(assessment|b|t): (\S+)$")
+
+
+def _path(repo: GitRepo, feature: str) -> str:
+    return os.path.join(state.shared_dir(repo, feature), state.INTERVIEW_FILE)
+
+
+def put(repo: GitRepo, feature: str, assessment: str, summary: str) -> dict:
+    if assessment not in ASSESSMENTS:
+        raise ExplainError(EXIT_USAGE, f"assessment must be one of {', '.join(ASSESSMENTS)}")
+    if not summary.strip():
+        raise ExplainError(EXIT_USAGE, "the interview summary is empty")
+    record = {"assessment": assessment, "b": state.refs(repo, feature)["b"], "t": utc_now(),
+              "summary": summary.strip()}
+    path = _path(repo, feature)
+    with lock.locked(state.shared_dir(repo, feature)):
+        with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(f"# Interview\n\nassessment: {assessment}\nb: {record['b']}\nt: {record['t']}\n\n"
+                     f"{record['summary']}\n")
+        os.replace(path + ".tmp", path)
+    return record
+
+
+def read(repo: GitRepo, feature: str) -> dict | None:
+    """The recorded interview with `current` (B has not moved since), or None."""
+    try:
+        with open(_path(repo, feature), encoding="utf-8") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        return None
+    _title, _, body = text.partition("\n\n")
+    head, _, summary = body.partition("\n\n")
+    fields = {m[1]: m[2] for m in map(_FIELD.match, head.splitlines()) if m}
+    if "assessment" not in fields or "b" not in fields:
+        return None
+    return {"assessment": fields["assessment"], "b": fields["b"], "t": fields.get("t"), "summary": summary.strip(),
+            "current": fields["b"] == state.refs(repo, feature)["b"]}

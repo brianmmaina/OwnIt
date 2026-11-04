@@ -1,15 +1,39 @@
-"""`explain init`: config, .mcp.json, Claude Code hook, skills (FR-17).
+"""`explain init`: config, the Claude Code hook, skills (FR-17).
 
 Explain latches onto the engineer's own harness (docs/FLOW.md "Hosting the
-agents"): .mcp.json registers `explain mcp`, and .claude/settings.json gets a
-PreToolUse hook running `explain hook`, which denies a tool call when
-scoping.md changed since the coder last saw it, or when it runs `explain verdict`.
+agents"). MVP1 agents use the CLI, so there is no .mcp.json yet:
+.claude/settings.json gets hooks running `explain hook` and an allow
+list for the coder's routine commands, and the
+skills are copied to .claude/skills/. Existing settings are merged, never replaced.
 
 Pattern source: init.py lines 257-700 @ c892880 (detect_git_context,
 validate_policy_a, vendor_skill). Only the symlink guard is copied so far.
 """
 
+import json
+import shutil
 from pathlib import Path
+
+from explain.config import CONFIG_RELPATH
+from explain.errors import EXIT_USAGE, ExplainError
+from explain.gitops import GitRepo
+
+SKILLS = ("grill-me", "explain-code", "explain-review")
+SKILLS_SRC = Path(__file__).resolve().parents[2] / "skills"  # the explain checkout (editable install)
+HOOK = {"matcher": "*", "hooks": [{"type": "command", "command": "explain hook"}]}
+# PreToolUse decides; the others only tell the panel when the coder waits on the engineer (explain.hook.track).
+HOOK_EVENTS = {
+    "PreToolUse": HOOK,
+    "PostToolUse": HOOK,
+    "Notification": HOOK,
+    "UserPromptSubmit": {"hooks": HOOK["hooks"]},
+    "Stop": {"hooks": HOOK["hooks"]},
+}
+# The coder's routine commands, so its terminal only asks about the unusual ones.
+# Edits need no entry: the panel starts the coder with --permission-mode acceptEdits,
+# because every edit is reviewed as a commit anyway.
+ALLOW = ("Bash(explain next:*)", "Bash(explain commit:*)", "Bash(explain status:*)", "Bash(python -m pytest:*)",
+         "Bash(pytest:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)")
 
 
 # --- salvaged: jerrylin96/git-signoff init.py lines 349-374 @ c892880 ---
@@ -42,7 +66,66 @@ def ensure_no_symlink_in_path(repo_root: Path, target: Path) -> None:
 # --- end salvaged init.py 349-374 ---
 
 
+def _guard(repo_root: Path, target: Path) -> Path:
+    try:
+        ensure_no_symlink_in_path(repo_root, target)
+    except RuntimeError as exc:
+        raise ExplainError(EXIT_USAGE, str(exc)) from None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def setup_paths(repo_root: Path) -> list[Path]:
+    """Everything init manages, whether or not this run changed it."""
+    paths = [repo_root / CONFIG_RELPATH, repo_root / ".claude" / "settings.json"]
+    paths += [repo_root / ".claude" / "skills" / name / "SKILL.md" for name in SKILLS]
+    return [p for p in paths if p.exists()]
+
+
+def commit_setup(repo_root: Path) -> str | None:
+    """Commit Explain's setup files, so features started from here give the coder the hooks, skills and allow
+    list. Returns the commit, or None when they were already committed."""
+    repo = GitRepo(str(repo_root))
+    paths = [str(p.relative_to(repo_root)) for p in setup_paths(repo_root)]
+    repo.git("add", "--", *paths)
+    if not repo.out("diff", "--cached", "--name-only", "--", *paths):
+        return None
+    repo.git("commit", "-q", "-m", "Explain: set up this repository", "--", *paths)
+    return repo.out("rev-parse", "HEAD")
+
+
 def run_init(repo_root: Path) -> list[Path]:
-    """Write .explain/config.json, .mcp.json, the PreToolUse hook and the
+    """Write .explain/config.json (if missing), the PreToolUse hook and the
     skills; return the paths written."""
-    raise NotImplementedError
+    repo_root = Path(repo_root)
+    written = []
+
+    config = _guard(repo_root, repo_root / CONFIG_RELPATH)
+    if not config.exists():
+        branch = GitRepo(str(repo_root)).git("rev-parse", "--abbrev-ref", "HEAD", check=False).stdout.strip()
+        config.write_text(json.dumps({"integration_branch": branch or None, "max_unverified": 2}, indent=2) + "\n")
+        written.append(config)
+
+    settings_path = _guard(repo_root, repo_root / ".claude" / "settings.json")
+    try:
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        settings = {}
+    except ValueError as exc:
+        raise ExplainError(EXIT_USAGE, f"{settings_path} is not valid JSON ({exc}); fix it, then re-run") from None
+    before = json.dumps(settings, sort_keys=True)
+    for event, entry in HOOK_EVENTS.items():
+        hooks = settings.setdefault("hooks", {}).setdefault(event, [])
+        if entry not in hooks:
+            hooks.append(entry)
+    allow = settings.setdefault("permissions", {}).setdefault("allow", [])
+    allow += [rule for rule in ALLOW if rule not in allow]
+    if json.dumps(settings, sort_keys=True) != before:
+        settings_path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+        written.append(settings_path)
+
+    for name in SKILLS:
+        target = _guard(repo_root, repo_root / ".claude" / "skills" / name / "SKILL.md")
+        shutil.copyfile(SKILLS_SRC / name / "SKILL.md", target)
+        written.append(target)
+    return written

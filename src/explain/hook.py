@@ -1,0 +1,135 @@
+"""`explain hook`: the Claude Code hooks (docs/FLOW.md "Waking the agents").
+
+PreToolUse reads the hook's JSON on stdin and answers with a decision, or nothing to allow:
+
+- An agent never records a verdict or an attestation: those are the engineer's.
+- In A's worktree (the coder), when scoping.md changed since the coder last
+  read it, deny this one call and put the change in the reason. Context added
+  by a hook only reaches the model after the call runs, so denying is what
+  keeps a stale action from running. `explain next` is let through: it reads
+  scoping.md anyway.
+
+The other events only track the coder for the panel: a Notification that is a
+permission prompt writes coder.json in the shared dir (the idle "waiting for
+your input" reminder does not: a coder waiting for review is normal); PostToolUse, UserPromptSubmit and Stop (it is moving again) remove it.
+
+Any error allows the call: a broken hook must not stop the engineer's session.
+"""
+
+import json
+import os
+import re
+
+from explain import scoping, state
+from explain.errors import utc_now
+from explain.gitops import GitRepo
+
+HUMAN_ONLY = re.compile(r"\bexplain\s+(verdict|attest|discard|allow)\b")
+READS_SCOPING = re.compile(r"\bexplain\s+next\b")
+
+
+def _deny(reason: str) -> dict:
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}
+
+
+TRACKED = ("PreToolUse", "Notification", "PostToolUse", "UserPromptSubmit", "Stop")
+
+
+def _coder_shared(cwd: str) -> str | None:
+    """The feature's shared dir if `cwd` is the coder's worktree (branch explain-work/<f>), else None."""
+    repo = GitRepo(cwd)
+    branch = repo.git("rev-parse", "--abbrev-ref", "HEAD", check=False).stdout.strip()
+    if not branch.startswith("explain-work/"):
+        return None
+    return state.shared_dir(repo, branch.removeprefix("explain-work/"))
+
+
+def track(payload: dict) -> None:
+    """Record whether the coder is waiting on the engineer. Never raises."""
+    try:
+        event = payload.get("hook_event_name")
+        if event not in TRACKED:
+            return
+        shared = _coder_shared(payload.get("cwd") or os.getcwd())
+        if shared is None or not os.path.isdir(shared):
+            return
+        path = os.path.join(shared, state.CODER_FILE)
+        last = os.path.join(shared, state.LAST_TOOL_FILE)
+        if event == "PreToolUse":
+            tool_input = payload.get("tool_input") or {}
+            _write_json(last, {"tool": payload.get("tool_name"), "command": tool_input.get("command")})
+            return
+        if event == "Notification":
+            if not _asks_permission(payload):
+                return  # "waiting for your input" while idle is normal: the coder waits for review in `explain next`
+            try:
+                with open(last, encoding="utf-8") as fh:
+                    asked = json.load(fh)
+            except (FileNotFoundError, ValueError):
+                asked = {}
+            _write_json(path, {"message": str(payload.get("message") or "The coder needs you"), "t": utc_now(),
+                               "tool": asked.get("tool"), "command": asked.get("command")})
+        elif os.path.exists(path):
+            os.remove(path)
+    except Exception:  # noqa: BLE001 - see the module docstring
+        return
+
+
+def _asks_permission(payload: dict) -> bool:
+    """A permission prompt, as opposed to Claude Code's idle reminder."""
+    kind = payload.get("notification_type")
+    if kind:
+        return kind == "permission_prompt"
+    return "permission" in str(payload.get("message", "")).lower()
+
+
+def _write_json(path: str, data: dict) -> None:
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(path + ".tmp", path)
+
+
+def _scoping_changed(cwd: str) -> str | None:
+    """The new open entries, if this is the coder and scoping.md changed; else None."""
+    shared = _coder_shared(cwd)
+    if shared is None:
+        return None
+    if not os.path.exists(scoping.path(shared)):
+        return None
+    current = scoping.content_hash(shared)
+    seen_path = os.path.join(shared, state.SEEN_FILE)
+    try:
+        with open(seen_path, encoding="utf-8") as fh:
+            seen = fh.read().strip()
+    except FileNotFoundError:
+        seen = None
+    if seen == current:
+        return None
+    with open(seen_path, "w", encoding="utf-8") as fh:
+        fh.write(current + "\n")
+    if seen is None:
+        return None  # first call: the coder starts from `explain next`, which reads it all
+    entries = scoping.open_entries(shared)
+    lines = [f"{e['id']} {e['kind']}" + (f" #{e['step']} {e['sha']}" if e["step"] is not None else "")
+             + f": {e['note']}" for e in entries]
+    return "\n".join(lines) or "(no open entries)"
+
+
+def decide(payload: dict) -> dict | None:
+    if payload.get("hook_event_name", "PreToolUse") != "PreToolUse":
+        return None
+    try:
+        command = (payload.get("tool_input") or {}).get("command", "") if payload.get("tool_name") == "Bash" else ""
+        if HUMAN_ONLY.search(command):
+            return _deny("Only the engineer records verdicts, attests, discards features and changes what the coder "
+                         "may run. Ask them to do it themselves.")
+        if READS_SCOPING.search(command):
+            return None
+        changed = _scoping_changed(payload.get("cwd") or os.getcwd())
+        if changed:
+            return _deny("scoping.md changed while you were working. Open entries:\n" + changed
+                         + "\nRun `explain next` before anything else; it puts fixes first.")
+    except Exception:  # noqa: BLE001 - see the module docstring
+        return None
+    return None

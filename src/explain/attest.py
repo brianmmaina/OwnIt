@@ -1,26 +1,139 @@
-"""The attestation commit and its note (docs/FLOW.md card 9).
+"""The attestation commit, its note, and the PR (docs/FLOW.md card 9).
 
 Follows git-signoff: the attestation commit's tree equals its parent's, so the
 PR diff is exactly the feature code. Its message carries the stamp as trailers;
-a note on refs/notes/explain carries the full record (plan, final scoping.md,
-every commit's explanation and verdict, interview summary).
+a note on refs/notes/explain carries the full record (interview summary, plan,
+final scoping.md, every commit's explanation and verdict).
 
-Pattern to follow for the commit: commit-tree + --force-with-lease push in
-git-signoff's _commit_target (attest.py lines 1802-1866 @ c892880). gitops
-already holds the salvaged note helpers, push_notes and the rollback.
+Only the engineer attests (the hook denies `explain attest` to agents), after a
+recorded interview they passed. Once the commit and note exist they stand: a
+push or PR that fails is reported, not undone.
 """
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+
+from explain import commits, interview, plan, scoping, state
+from explain.errors import EXIT_GIT, EXIT_STALE, EXIT_USAGE, ExplainError, utc_now
+from explain.gitops import NOTES_REF, GitRepo, push_notes
 
 STAMP_TRAILERS = ("Explain-Attested-By", "Explain-Plan", "Explain-Commits", "Explain-Interview")
 
 
-def preconditions(repo_root: str, feature: str) -> list[str]:
-    """What still blocks a recorded attestation: B != A (unreviewed commits),
-    open scoping.md entries. [] means ready."""
-    raise NotImplementedError
+def _feature_commits(repo: GitRepo, feature: str) -> list[str]:
+    """base..B oldest first: what the PR will contain."""
+    out = repo.out("rev-list", "--reverse", f"{state.target(repo, feature)[1]}..{state.refs(repo, feature)['b']}")
+    return out.split() if out else []
 
 
-def attest(repo_root: str, feature: str, by: str, interview: str) -> dict:
-    """Write the attestation commit on B and its note, then push both. Refuses
-    while preconditions() is not empty. If the note fails after the commit is
-    written, roll the commit back and report exactly what was undone."""
-    raise NotImplementedError
+def preconditions(repo: GitRepo, feature: str) -> list[str]:
+    """What still blocks a recorded attestation. [] means ready."""
+    problems = []
+    pending = state.pending(repo, feature)
+    if pending:
+        problems.append(f"{len(pending)} commit(s) still awaiting review")
+    blocking = [e["id"] for e in scoping.open_entries(state.shared_dir(repo, feature)) if e["kind"] != "steer"]
+    if blocking:
+        problems.append(f"open scoping entries: {', '.join(blocking)}")
+    if not _feature_commits(repo, feature):
+        problems.append("no approved commits to attest")
+    return problems
+
+
+def _record(repo: GitRepo, feature: str, doc: dict, shas: list[str], by: str, summary: str) -> str:
+    """The note: everything a later reader needs to see what was reviewed and how."""
+    with open(scoping.path(state.shared_dir(repo, feature)), encoding="utf-8") as fh:
+        scoping_text = fh.read()
+    parts = [f"# Explain attestation: {doc['title']}", "", f"Attested by {by} at {utc_now()}. Interview: passed.",
+             "", "## Interview", "", summary.strip(), "", "## Commits", ""]
+    for sha in shas:
+        record = commits.read(repo, feature, sha)
+        verdict = record["verdict"] or {}
+        parts += [f"### {sha[:7]} step #{commits.trailers(repo, sha)['step']}: {verdict.get('action', 'no verdict')}"
+                  + (f" by {verdict['by']}" if verdict.get("by") else ""), "",
+                  record["explanation"] or commits.NO_EXPLANATION, ""]
+    parts += ["## scoping.md", "", scoping_text]
+    return "\n".join(parts)
+
+
+def _compare_url(repo: GitRepo, target: str, branch: str) -> str | None:
+    url = repo.git("remote", "get-url", "origin", check=False).stdout.strip()
+    match = re.match(r"^(?:https://github\.com/|git@github\.com:)(.+?)(?:\.git)?$", url)
+    return f"https://github.com/{match[1]}/compare/{target}...{branch}?expand=1" if match else None
+
+
+def attest(repo: GitRepo, feature: str, by: str, result: str, summary: str | None, push: bool = True) -> dict:
+    """Write the attestation commit on B and its note, then push and open the PR."""
+    if result != "passed":
+        raise ExplainError(EXIT_USAGE, "only a passed interview can be attested; review more, then retake it")
+    if not (summary or "").strip():
+        recorded = interview.read(repo, feature)
+        if recorded is None:
+            raise ExplainError(EXIT_USAGE, "no interview recorded: run the signoff interview or pass --summary")
+        if not recorded["current"]:
+            raise ExplainError(EXIT_STALE, "the recorded interview predates the latest approvals; retake it")
+        summary = recorded["summary"]
+    problems = preconditions(repo, feature)
+    if problems:
+        raise ExplainError(EXIT_STALE, "not ready to attest: " + "; ".join(problems))
+
+    shared = state.shared_dir(repo, feature)
+    doc = scoping.read(shared)
+    shas = _feature_commits(repo, feature)
+    verdicts = [(commits.read(repo, feature, s)["verdict"] or {}).get("action") for s in shas]
+    rejected = sum(1 for e in doc["resolved"] if e["kind"] == "reject")
+    trailers = {
+        "Explain-Attested-By": by,
+        "Explain-Plan": plan.revision(doc["plan"]),
+        "Explain-Commits": f"{len(shas)} reviewed ({verdicts.count('patch')} patched, {rejected} rejected and redone)",
+        "Explain-Interview": "passed",
+    }
+    message = f"Attest: {doc['title']}\n\n" + "\n".join(f"{k}: {v}" for k, v in trailers.items())
+
+    branch = state.branch_b(feature)
+    old_b = state.refs(repo, feature)["b"]
+    new_b = repo.out("commit-tree", f"{old_b}^{{tree}}", "-p", old_b, "-m", message)
+    state.move_ref(repo, f"refs/heads/{branch}", new_b, old_b)
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as fh:
+        fh.write(_record(repo, feature, doc, shas, by, summary))
+    try:
+        note = repo.git("notes", f"--ref={NOTES_REF}", "add", "-F", fh.name, new_b, check=False)
+    finally:
+        os.remove(fh.name)
+    if note.returncode != 0:
+        state.move_ref(repo, f"refs/heads/{branch}", old_b, new_b)
+        raise ExplainError(EXIT_GIT, f"writing the note failed ({note.stderr.strip()}); B is back at {old_b[:7]}")
+
+    result = {"commit": new_b, "note": True, "pushed": False, "pr": None, "compare": None, "messages": []}
+    has_origin = repo.git("remote", "get-url", "origin", check=False).returncode == 0
+    if not push or not has_origin:
+        result["messages"].append("not pushed" + ("" if push else " (--no-push)") + f"; B is {branch} locally")
+        return result
+    pushed = repo.git("push", "-q", "origin", f"refs/heads/{branch}:refs/heads/{branch}", check=False)
+    if pushed.returncode != 0:
+        result["messages"].append(f"push failed: {pushed.stderr.strip()}")
+        return result
+    notes_ok, _merged, reason = push_notes(repo)
+    result["pushed"] = True
+    if not notes_ok:
+        result["messages"].append(f"notes not pushed: {reason}")
+
+    target = state.target(repo, feature)[0]
+    body = (f"Reviewed commit by commit with Explain and attested by {by}.\n\n"
+            + "\n".join(f"{k}: {v}" for k, v in trailers.items())
+            + f"\n\nThe full record (explanations, verdicts, interview) is the git note on {new_b[:7]} "
+            f"(`git fetch origin {NOTES_REF}:{NOTES_REF} && git notes --ref={NOTES_REF} show {new_b[:7]}`).")
+    result["body"] = body
+    if shutil.which("gh"):
+        proc = subprocess.run(["gh", "pr", "create", "--base", target, "--head", branch, "--title", doc["title"],
+                               "--body", body], cwd=repo.path, capture_output=True, text=True)
+        if proc.returncode == 0:
+            result["pr"] = proc.stdout.strip().splitlines()[-1]
+            return result
+        result["messages"].append(f"gh pr create failed: {proc.stderr.strip()}")
+    result["compare"] = _compare_url(repo, target, branch)
+    result["messages"].append("open the PR with the stamp above as its description")
+    return result

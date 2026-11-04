@@ -8,14 +8,32 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 
-from explain import CONTRACT_VERSION, __version__, gitops, plan
+from explain import (
+    CONTRACT_VERSION,
+    __version__,
+    attest,
+    coder,
+    commits,
+    config,
+    gitops,
+    hook,
+    impact,
+    install,
+    interview,
+    plan,
+    scoping,
+    state,
+    verdict,
+)
 from explain.errors import EXIT_USAGE, ExplainError
 
-# docs/CONTRACT.md section 4. start/seed set a feature up, next/commit are the
-# coder's (also MCP tools), verdict/steer are the panel's, hook is the
-# PreToolUse hook, attest ends a feature.
-COMMANDS = ("init", "start", "seed", "status", "plan", "next", "commit", "verdict", "steer", "attest", "hook", "mcp")
+# docs/CONTRACT.md section 4. start/seed set a feature up; next/commit are the
+# coder's; explanation is the explain agent's; verdict/steer/attest are the
+# engineer's (the hook keeps agents off verdict and attest).
+COMMANDS = ("init", "start", "seed", "status", "show", "plan", "next", "commit", "explanation", "interview",
+            "verdict", "steer", "attest", "discard", "allow", "hook", "mcp")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -36,9 +54,45 @@ def build_parser() -> argparse.ArgumentParser:
     check_parser.add_argument("path", nargs="?", default="plan.md")
     check_parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
 
-    # All other commands (not implemented yet).
+    def command(name: str, feature: bool = True) -> argparse.ArgumentParser:
+        parser = sub.add_parser(name)
+        parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+        if feature:
+            # Defaults to the feature whose branch is checked out (the coder runs in A's worktree).
+            parser.add_argument("--feature")
+        return parser
+
+    command("start", feature=False).add_argument("name")
+    seed_parser = command("seed")
+    seed_parser.add_argument("--plan", help="plan.md to seed from (default: the one grill-me wrote in the shared dir)")
+    command("status")
+    command("next").add_argument("--wait", type=float, default=60.0, help="seconds to wait while the window is full")
+    commit_parser = command("commit")
+    commit_parser.add_argument("step", type=int)
+    commit_parser.add_argument("-m", "--message", required=True)
+    commit_parser.add_argument("--resolves", help="the scoping entry this fix or redo answers, e.g. S1")
+    command("show").add_argument("sha")
+    command("explanation").add_argument("sha")  # the text comes on stdin
+    interview_parser = command("interview")
+    interview_parser.add_argument("--assessment", choices=interview.ASSESSMENTS, required=True)
+    interview_parser.add_argument("--summary", required=True)
+    verdict_parser = command("verdict")
+    verdict_parser.add_argument("sha")
+    verdict_parser.add_argument("action", choices=verdict.ACTIONS)
+    verdict_parser.add_argument("--note", default="")
+    command("steer").add_argument("text")
+    command("init", feature=False).add_argument("--commit", action="store_true", help="commit what init wrote")
+    command("discard", feature=False).add_argument("name")
+    command("allow").add_argument("rule", help="a Claude Code permission rule, e.g. Bash(pytest:*)")
+    attest_parser = command("attest")
+    attest_parser.add_argument("--interview", choices=("passed", "failed"), required=True)
+    attest_parser.add_argument("--summary", help="the interview record (default: the one `explain interview` saved)")
+    attest_parser.add_argument("--no-push", action="store_true", help="stop after the local commit and note")
+    sub.add_parser("hook")  # reads the PreToolUse JSON on stdin; prints a decision or nothing
+
+    # Not implemented yet.
     for name in COMMANDS:
-        if name != "plan":
+        if name not in sub.choices:
             sub.add_parser(name)
 
     return p
@@ -104,6 +158,156 @@ def _plan_check(args) -> int:
 
 
 # ---------------------------------------------------------------------------
+# The feature commands. Each returns (result, one line for humans).
+# ---------------------------------------------------------------------------
+def _repo() -> gitops.GitRepo:
+    return gitops.GitRepo(gitops.repo_root())
+
+
+def _settings(repo: gitops.GitRepo) -> dict:
+    # Read from the main checkout: A's worktree may predate a config change.
+    return config.load(os.path.dirname(gitops.git_common_dir(repo)))
+
+
+def _start(args):
+    repo = _repo()
+    result = state.start(repo, state.check_feature(args.name), _settings(repo))
+    return result, f"started {result['feature']} from {result['target']}; the coder works in {result['worktree']}"
+
+
+def _seed(args):
+    # Minimal version so the loop can be tested end to end; Davide owns the real one (grill-me's Gate 2).
+    repo = _repo()
+    feature = state.feature_from(repo, args.feature)
+    shared = state.shared_dir(repo, feature)
+    path = os.path.abspath(args.plan) if args.plan else os.path.join(shared, state.PLAN_FILE)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        raise ExplainError(EXIT_USAGE, f"no plan at {path}") from None
+    plan.parse(text)  # refuses an invalid plan
+    if path != os.path.join(shared, state.PLAN_FILE):
+        with open(os.path.join(shared, state.PLAN_FILE), "w", encoding="utf-8") as fh:
+            fh.write(text)
+    result = {"scoping": scoping.seed(shared, text), "plan_rev": plan.revision(text)}
+    return result, f"seeded {feature}: the coder can start"
+
+
+def _status(args):
+    repo = _repo()
+    result = commits.status(repo, state.feature_from(repo, args.feature), _settings(repo))
+    lines = [f"{result['feature']}: {result['window']['unreviewed']}/{result['window']['max']} awaiting review"]
+    for row in result["pending"]:
+        lines.append(f"  {row['commit'][:7]} #{row['step']} explained={row['explained']} verdict={row['verdict']}")
+    lines += [f"  open {e['id']} {e['kind']}: {e['note']}" for e in result["open"]]
+    return result, "\n".join(lines)
+
+
+def _next(args):
+    repo = _repo()
+    result = coder.next_action(repo, state.feature_from(repo, args.feature), _settings(repo), wait=args.wait)
+    return result, json.dumps(result, indent=2)
+
+
+def _commit(args):
+    repo = _repo()
+    feature = state.feature_from(repo, args.feature)
+    result = coder.commit(repo, feature, _settings(repo), args.step, args.message, args.resolves)
+    return result, f"committed {result['commit'][:7]} for step #{result['step']}"
+
+
+def _explanation(args):
+    repo = _repo()
+    feature = state.feature_from(repo, args.feature)
+    commits.put_explanation(repo, feature, args.sha, sys.stdin.read())
+    return {"commit": commits.full_sha(repo, args.sha)}, f"explanation stored for {args.sha}"
+
+
+def _show(args):
+    repo = _repo()
+    result = impact.show(repo, state.feature_from(repo, args.feature), args.sha)
+    lines = [f"{result['commit'][:7]} #{result['step']} {result['subject']}"]
+    lines += [f"  {f['status']:<8} {f['path']} +{f['added']} -{f['removed']}" for f in result["files"]]
+    lines += [f"  {s['change']:<8} {s['name']} ({s['file']}:{s['line']})" for s in result["symbols"]]
+    lines += [f"  used by  {u['file']}:{u['line']} {u['text']}" for u in result["used_by"]]
+    return result, "\n".join(lines)
+
+
+def _interview(args):
+    repo = _repo()
+    feature = state.feature_from(repo, args.feature)
+    result = interview.put(repo, feature, args.assessment, args.summary)
+    return result, f"interview recorded ({args.assessment}); the engineer attests from the panel or with explain attest"
+
+
+def _verdict(args):
+    repo = _repo()
+    feature = state.feature_from(repo, args.feature)
+    result = verdict.record(repo, feature, args.sha, args.action, verdict.reviewer(repo), args.note)
+    entry = f" ({result['entry']})" if result["entry"] else ""
+    return result, f"{args.action} {result['commit'][:7]}{entry}; B is at {result['b'][:7]}"
+
+
+def _steer(args):
+    repo = _repo()
+    feature = state.feature_from(repo, args.feature)
+    entry = scoping.add_entry(state.shared_dir(repo, feature), "steer", args.text, verdict.reviewer(repo))
+    return {"entry": entry}, f"steer recorded as {entry}"
+
+
+def _init(args):
+    root = Path(gitops.repo_root())
+    written = install.run_init(root)
+    committed = install.commit_setup(root) if args.commit else None
+    lines = [f"wrote {p}" for p in written] + ([f"committed {committed[:7]}"] if committed else [])
+    return {"written": [str(p) for p in written], "committed": committed}, "\n".join(lines) or "nothing to do"
+
+
+def _discard(args):
+    result = state.discard(_repo(), state.check_feature(args.name))
+    return result, "\n".join(f"removed {p}" for p in result["removed"])
+
+
+def _allow(args):
+    repo = _repo()
+    result = state.allow(repo, state.feature_from(repo, args.feature), args.rule)
+    return result, f"the coder may now run {args.rule} without asking"
+
+
+def _attest(args):
+    repo = _repo()
+    feature = state.feature_from(repo, args.feature)
+    result = attest.attest(repo, feature, verdict.reviewer(repo), args.interview, args.summary,
+                           push=not args.no_push)
+    lines = [f"attested {feature}: {result['commit'][:7]} on {state.branch_b(feature)}"]
+    lines += [f"PR: {result['pr']}"] if result["pr"] else []
+    lines += [f"compare: {result['compare']}"] if result["compare"] else []
+    lines += result["messages"]
+    return result, "\n".join(lines)
+
+
+def _hook() -> int:
+    # Never fail: a broken hook would block every tool call in the engineer's session.
+    try:
+        payload = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        return 0
+    if not isinstance(payload, dict):
+        return 0
+    hook.track(payload)
+    decision = hook.decide(payload)
+    if decision:
+        print(json.dumps(decision))
+    return 0
+
+
+HANDLERS = {"init": _init, "attest": _attest, "seed": _seed, "start": _start, "status": _status, "show": _show,
+            "next": _next, "commit": _commit, "explanation": _explanation, "interview": _interview,
+            "verdict": _verdict, "steer": _steer, "discard": _discard, "allow": _allow}
+
+
+# ---------------------------------------------------------------------------
 # main: dispatch to the right command.
 # ---------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
@@ -124,6 +328,14 @@ def main(argv: list[str] | None = None) -> int:
                 return _plan_check(args)
             else:
                 raise ExplainError(EXIT_USAGE, "explain plan needs 'check'")
+
+        if args.command == "hook":
+            return _hook()
+
+        if args.command in HANDLERS:
+            result, human = HANDLERS[args.command](args)
+            print(json.dumps({"ok": True, **result}) if args.json else human)
+            return 0
 
         # All other commands are not implemented yet.
         raise ExplainError(EXIT_USAGE, f"`explain {args.command}` is not implemented yet")

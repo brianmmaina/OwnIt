@@ -50,3 +50,8 @@ def integration_branch(repo: GitRepo, config: Mapping[str, object]) -> tuple[str
         return head.split("/", 1)[1], "origin/HEAD"
     return None, "none"
 # --- end salvaged skills/git-signoff/attest.py 777-806 ---
+
+
+def load(root: str) -> dict:
+    """read_config() over DEFAULTS: every key is present."""
+    return {**DEFAULTS, **read_config(root)}
