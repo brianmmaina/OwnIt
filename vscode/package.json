@@ -14,7 +14,9 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "workspaceContains:.explain/config.json"
+    "workspaceContains:.explain/config.json",
+    "onView:explain.commits",
+    "onView:explain.review"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -37,44 +39,97 @@
     "views": {
       "explain": [
         {
-          "id": "explain.plan",
-          "name": "Plan"
+          "type": "webview",
+          "id": "explain.commits",
+          "name": "Commits"
         },
         {
-          "id": "explain.overview",
-          "name": "Commit",
-          "type": "webview"
+          "type": "webview",
+          "id": "explain.review",
+          "name": "Review"
         }
       ]
     },
     "commands": [
       {
         "command": "explain.init",
-        "title": "Explain: Initialize Repository"
+        "title": "Initialize Repository",
+        "category": "Explain"
       },
       {
         "command": "explain.start",
-        "title": "Explain: Start a Feature"
+        "title": "Start a Feature",
+        "category": "Explain",
+        "icon": "$(add)"
       },
       {
-        "command": "explain.approve",
-        "title": "Explain: Approve Commit"
+        "command": "explain.plan",
+        "title": "Choose a Plan for the Feature",
+        "category": "Explain"
       },
       {
-        "command": "explain.patch",
-        "title": "Explain: Patch Commit"
+        "command": "explain.discard",
+        "title": "Discard Feature",
+        "category": "Explain",
+        "icon": "$(trash)"
       },
       {
-        "command": "explain.reject",
-        "title": "Explain: Reject Commit"
+        "command": "explain.selectFeature",
+        "title": "Select Feature",
+        "category": "Explain",
+        "icon": "$(list-selection)"
       },
       {
-        "command": "explain.steer",
-        "title": "Explain: Steer the Coder"
+        "command": "explain.showCoder",
+        "title": "Show the Coder",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.showChat",
+        "title": "Show the Explainer",
+        "category": "Explain",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "explain.launchCoder",
+        "title": "Open the Coder's Terminal",
+        "category": "Explain",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "explain.restartExplainer",
+        "title": "Restart the Explainer",
+        "category": "Explain",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "explain.refresh",
+        "title": "Refresh",
+        "category": "Explain",
+        "icon": "$(refresh)"
       },
       {
         "command": "explain.openPlan",
-        "title": "Explain: Open Plan"
+        "title": "Open scoping.md",
+        "category": "Explain",
+        "icon": "$(book)"
+      },
+      {
+        "command": "explain.steer",
+        "title": "Steer the Coder",
+        "category": "Explain",
+        "icon": "$(megaphone)"
+      },
+      {
+        "command": "explain.attest",
+        "title": "Attest and Open PR",
+        "category": "Explain",
+        "icon": "$(verified)"
+      },
+      {
+        "command": "explain.replyNote",
+        "title": "Ask the Explainer",
+        "category": "Explain"
       }
     ],
     "configuration": {
@@ -83,15 +138,87 @@
         "explain.pythonPath": {
           "type": "string",
           "default": "",
-          "description": "Python 3.10+ used to run the bundled core."
+          "description": "Python 3.10+ with explain-core installed. Empty: run `explain` from PATH."
+        },
+        "explain.claudePath": {
+          "type": "string",
+          "default": "",
+          "description": "Claude Code executable for the agents. Empty: `claude` from PATH."
         }
       }
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "explain.steer",
+          "when": "view == explain.commits",
+          "group": "navigation@1"
+        },
+        {
+          "command": "explain.openPlan",
+          "when": "view == explain.commits",
+          "group": "navigation@2"
+        },
+        {
+          "command": "explain.launchCoder",
+          "when": "view == explain.commits",
+          "group": "navigation@4"
+        },
+        {
+          "command": "explain.showChat",
+          "when": "view == explain.commits",
+          "group": "navigation@3"
+        },
+        {
+          "command": "explain.refresh",
+          "when": "view == explain.commits",
+          "group": "navigation@5"
+        },
+        {
+          "command": "explain.start",
+          "when": "view == explain.commits",
+          "group": "1_feature@1"
+        },
+        {
+          "command": "explain.selectFeature",
+          "when": "view == explain.commits",
+          "group": "1_feature@2"
+        },
+        {
+          "command": "explain.attest",
+          "when": "view == explain.commits",
+          "group": "2_feature@1"
+        },
+        {
+          "command": "explain.init",
+          "when": "view == explain.commits",
+          "group": "2_feature@2"
+        },
+        {
+          "command": "explain.discard",
+          "when": "view == explain.commits",
+          "group": "2_feature@3"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "explain.replyNote",
+          "group": "inline",
+          "when": "commentController == explain-notes"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "explain.replyNote",
+          "when": "false"
+        }
+      ]
     }
   },
   "scripts": {
-    "compile": "esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
+    "compile": "tsc --noEmit -p . && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
     "package": "vsce package",
-    "test": "echo 'extension tests arrive in sprint 5'"
+    "test": "esbuild test/events.test.ts --bundle --platform=node --outfile=out/events.test.js && node --test out/events.test.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
