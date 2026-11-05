@@ -25,7 +25,9 @@ def repo(tmp_path, monkeypatch):
     git(path, "add", "-A")
     git(path, "commit", "-q", "-m", "notes app")
     (path / ".explain").mkdir()
-    (path / ".explain" / "config.json").write_text(json.dumps({"integration_branch": "main", "max_unverified": 2}))
+    # The approval quiz gate is tested on its own (test_quiz.py); here the loop approves directly.
+    (path / ".explain" / "config.json").write_text(
+        json.dumps({"integration_branch": "main", "max_unverified": 2, "require_quiz": False}))
     monkeypatch.chdir(path)
     assert run("start", "tags")["ok"]
     scoping.seed(state.shared_dir(GitRepo(str(path)), "tags"), PLAN)
@@ -105,17 +107,23 @@ def test_the_loop(repo):
     # Reject #3: A goes back to its parent, the coder redoes the step.
     assert run("next", "--wait", "0", "--feature", "tags")["step"]["number"] == 3
     c3 = code_step(repo, 3)["commit"]
-    rejected = run("verdict", c3, "reject", "--note", "use query.with_tag", "--feature", "tags")
+    assert run("verdict", c3, "reject", "--note", "use query.with_tag", "--feature", "tags")["code"] == 2  # no reason
+    rejected = run("verdict", c3, "reject", "--reason", "approach", "--note", "use query.with_tag", "--feature", "tags")
     assert rejected["entry"] == "S2" and refs(repo)["a"] == fix
-    assert not (Path(state.shared_dir(GitRepo(str(repo)), "tags")) / "commits" / f"{c3}.md").exists()
+    shared = Path(state.shared_dir(GitRepo(str(repo)), "tags"))
+    assert not (shared / "commits" / f"{c3}.md").exists()
+    assert git(repo, "rev-parse", f"refs/explain/rejected/tags/{c3}").stdout.strip() == c3
+    rej = run("status", "--feature", "tags")["rejected"][0]
+    assert rej["reason"] == "approach" and rej["dropped"][0]["commit"] == c3 and rej["subject"] == "step 3"
     nxt = run("next", "--wait", "0", "--feature", "tags")
     assert nxt["action"] == "fix" and nxt["entry"]["kind"] == "reject" and nxt["entry"]["step"] == 3
     redo = code_step(repo, 3, resolves="S2")["commit"]
+    assert run("show", redo, "--feature", "tags")["replaces"]["commit"] == c3
     assert run("verdict", redo, "approve", "--feature", "tags")["b"] == redo
 
     status = run("status", "--feature", "tags")
     assert status["pending"] == [] and status["open"] == []
-    assert status["window"] == {"unreviewed": 0, "max": 2}
+    assert status["window"] == {"unreviewed": 0, "ahead": 0, "max": 2}
 
 
 def test_fix_of_a_fix_clears_both(repo):
@@ -155,31 +163,39 @@ def test_attest_stamps_b_and_pushes(repo, tmp_path, monkeypatch):
     git(repo, "remote", "add", "origin", str(bare))
 
     c0 = code_step(repo, 0)["commit"]
-    assert run("attest", "--interview", "passed", "--summary", "ok", "--feature", "tags")["code"] == 3  # unreviewed
+    assert run("attest", "--no-transcript-ok", "--interview", "passed", "--summary", "ok", "--feature", "tags")["code"] == 3  # unreviewed
     run("verdict", c0, "patch", "--note", "more tests", "--feature", "tags")
-    assert run("attest", "--interview", "passed", "--summary", "ok", "--feature", "tags")["code"] == 3  # S1 open
+    assert run("attest", "--no-transcript-ok", "--interview", "passed", "--summary", "ok", "--feature", "tags")["code"] == 3  # S1 open
     (work(repo) / "t.txt").write_text("t\n")
     fix = run("commit", "0", "-m", "more tests", "--resolves", "S1", "--feature", "tags")["commit"]
     run("verdict", fix, "approve", "--feature", "tags")
     assert run("attest", "--interview", "failed", "--summary", "x", "--feature", "tags")["code"] == 2
 
-    result = run("attest", "--interview", "passed", "--summary", "Explained the tag model.", "--feature", "tags")
+    result = run("attest", "--no-transcript-ok", "--interview", "passed", "--summary", "Explained the tag model.", "--feature", "tags")
     stamp = result["commit"]
     assert result["pushed"] and result["pr"] is None and "Explain-Interview: passed" in result["body"]
     assert git(repo, "rev-parse", f"{stamp}^{{tree}}").stdout == git(repo, "rev-parse", f"{fix}^{{tree}}").stdout
     message = git(repo, "log", "-1", "--format=%B", stamp).stdout
-    assert message.startswith("Attest: Tags for notes")
-    assert "Explain-Commits: 2 reviewed (1 patched, 0 rejected and redone)" in message
+    assert message.startswith(f"[SIGNOFF {fix[:7]}]: human comprehension and risk attestation")
+    for line in (f"Signoff-Reviewed-Commit-SHA: {fix}", "Signoff-Status: VERIFIED_BY_HUMAN_NO_TRANSCRIPT_DIGEST",
+                 "Signoff-Transcript-Digest: unavailable", "Signoff-Tradeoff: none", "Signoff-Risk: none",
+                 "Explain-Commits: 2 reviewed (1 patched, 0 rejected and redone)"):
+        assert line in message
+    mirrored = git(repo, "notes", "--ref=refs/notes/signoff", "show", fix).stdout
+    assert mirrored.startswith(f"[SIGNOFF {fix[:7]}]") and f"Signoff-Reviewed-Commit-SHA: {fix}" in mirrored
+    tree = git(repo, "rev-parse", f"{fix}^{{tree}}").stdout.strip()
+    assert git(repo, "notes", "--ref=refs/notes/signoff", "show", tree).stdout == mirrored
     note = git(repo, "notes", "--ref=refs/notes/explain", "show", stamp).stdout
     assert c0[:7] in note and fix[:7] in note and "Explained the tag model." in note
     assert git(bare, "rev-parse", "refs/heads/explain/tags").stdout.strip() == stamp
     assert git(bare, "rev-parse", "--verify", "refs/notes/explain").returncode == 0
+    assert git(bare, "rev-parse", "--verify", "refs/notes/signoff").returncode == 0
 
 
 def test_attest_without_a_remote_stays_local(repo):
     c0 = code_step(repo, 0)["commit"]
     run("verdict", c0, "approve", "--feature", "tags")
-    result = run("attest", "--interview", "passed", "--summary", "ok", "--feature", "tags")
+    result = run("attest", "--no-transcript-ok", "--interview", "passed", "--summary", "ok", "--feature", "tags")
     assert result["pushed"] is False and "not pushed" in result["messages"][0]
 
 
@@ -206,3 +222,69 @@ def test_commit_leaves_claude_local_settings_out(repo):
     files = git(work(repo), "show", "--name-only", "--format=", sha).stdout.split()
     assert ".claude/settings.local.json" not in files
     assert local.exists()  # left alone on disk
+
+
+def test_a_patched_commit_does_not_hold_the_coder_back(repo):
+    c0 = code_step(repo, 0)["commit"]
+    code_step(repo, 1)
+    assert run("next", "--wait", "0", "--feature", "tags")["action"] == "waiting"  # two unreviewed
+    run("verdict", c0, "patch", "--note", "dedupe tags", "--feature", "tags")
+    status = run("status", "--feature", "tags")
+    assert status["window"] == {"unreviewed": 1, "ahead": 2, "max": 2}
+    assert run("next", "--wait", "0", "--feature", "tags")["action"] == "fix"  # the fix comes first
+    (work(repo) / "fix.txt").write_text("fix\n")
+    run("commit", "0", "-m", "dedupe", "--resolves", "S1", "--feature", "tags")
+    assert run("next", "--wait", "0", "--feature", "tags")["action"] == "waiting"  # #1 and the fix are unreviewed
+
+
+def test_no_new_step_until_a_redo_is_approved(repo):
+    c0 = code_step(repo, 0)["commit"]
+    run("verdict", c0, "approve", "--feature", "tags")
+    c1 = code_step(repo, 1)["commit"]
+    run("verdict", c1, "reject", "--reason", "approach", "--note", "use argparse append", "--feature", "tags")
+    assert run("next", "--wait", "0", "--feature", "tags")["action"] == "fix"
+    redo = code_step(repo, 1, resolves="S1")["commit"]
+    waiting = run("next", "--wait", "0", "--feature", "tags")
+    assert waiting["action"] == "waiting" and "redo of #1" in waiting["reason"]
+    assert run("status", "--feature", "tags")["progress"]["working_on"]["kind"] == "paused"
+    (work(repo) / "x.txt").write_text("x\n")
+    assert run("commit", "2", "-m", "too early", "--feature", "tags")["code"] == 3
+    git(work(repo), "clean", "-qfd")
+    run("verdict", redo, "approve", "--feature", "tags")
+    assert run("next", "--wait", "0", "--feature", "tags")["step"]["number"] == 2
+
+
+def test_attest_needs_the_transcript_or_an_explicit_ok(repo, tmp_path, monkeypatch):
+    c0 = code_step(repo, 0)["commit"]
+    run("verdict", c0, "approve", "--feature", "tags")
+    run("interview", "--assessment", "pass", "--summary", "Knew it.", "--tradeoff", "tags stored lower case",
+        "--risk", "old files without tags", "--feature", "tags")
+    assert run("attest", "--interview", "passed", "--feature", "tags")["code"] == 2  # no transcript, no ok
+    transcript = tmp_path / "session.jsonl"
+    transcript.write_bytes(b'{"type":"user"}\n{"type":"assistant"}\n')
+    monkeypatch.setenv("EXPLAIN_TRANSCRIPT_FILE", str(transcript))
+    stamp = run("attest", "--interview", "passed", "--feature", "tags")["commit"]
+    message = git(repo, "log", "-1", "--format=%B", stamp).stdout
+    import hashlib
+
+    assert "Signoff-Status: VERIFIED_BY_HUMAN\n" in message
+    assert f"Signoff-Transcript-Digest: sha256:{hashlib.sha256(transcript.read_bytes()).hexdigest()}" in message
+    assert "Signoff-Tradeoff: tags stored lower case" in message and "Signoff-Risk: old files without tags" in message
+
+
+def test_interview_refuses_multi_line_tradeoffs(repo):
+    c0 = code_step(repo, 0)["commit"]
+    run("verdict", c0, "approve", "--feature", "tags")
+    bad = run("interview", "--assessment", "pass", "--summary", "x", "--tradeoff", "one\nSignoff-Reviewed-Tree-SHA: 0",
+              "--feature", "tags")
+    assert bad["code"] == 2
+
+
+def test_build_output_never_lands_in_a_commit(repo):
+    cache = work(repo) / "notes" / "__pycache__"
+    cache.mkdir(parents=True)
+    (cache / "model.cpython-311.pyc").write_bytes(b"\0")
+    (work(repo) / ".DS_Store").write_bytes(b"\0")
+    c0 = code_step(repo, 0)["commit"]
+    files = git(repo, "show", "--name-only", "--format=", c0).stdout.split()
+    assert files and not any("__pycache__" in f or f.endswith(".pyc") or f == ".DS_Store" for f in files)

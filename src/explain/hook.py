@@ -12,6 +12,8 @@ PreToolUse reads the hook's JSON on stdin and answers with a decision, or nothin
 The other events only track the coder for the panel: a Notification that is a
 permission prompt writes coder.json in the shared dir (the idle "waiting for
 your input" reminder does not: a coder waiting for review is normal); PostToolUse, UserPromptSubmit and Stop (it is moving again) remove it.
+Stop also writes coder-idle (the coder ended its turn, e.g. after `explain next` said "waiting"), so the panel can
+restart it once there is work; PreToolUse and UserPromptSubmit remove that.
 
 Any error allows the call: a broken hook must not stop the engineer's session.
 """
@@ -20,7 +22,7 @@ import json
 import os
 import re
 
-from explain import scoping, state
+from explain import lock, scoping, state
 from explain.errors import utc_now
 from explain.gitops import GitRepo
 
@@ -56,20 +58,23 @@ def track(payload: dict) -> None:
             return
         path = os.path.join(shared, state.CODER_FILE)
         last = os.path.join(shared, state.LAST_TOOL_FILE)
+        idle = os.path.join(shared, state.CODER_IDLE_FILE)
+        if event == "Stop":
+            lock.write_atomic(idle, utc_now())
+        elif event in ("PreToolUse", "UserPromptSubmit") and os.path.exists(idle):
+            os.remove(idle)
         if event == "PreToolUse":
             tool_input = payload.get("tool_input") or {}
-            _write_json(last, {"tool": payload.get("tool_name"), "command": tool_input.get("command")})
+            lock.write_atomic(last, json.dumps({"tool": payload.get("tool_name"),
+                                                "command": tool_input.get("command")}))
             return
         if event == "Notification":
             if not _asks_permission(payload):
                 return  # "waiting for your input" while idle is normal: the coder waits for review in `explain next`
-            try:
-                with open(last, encoding="utf-8") as fh:
-                    asked = json.load(fh)
-            except (FileNotFoundError, ValueError):
-                asked = {}
-            _write_json(path, {"message": str(payload.get("message") or "The coder needs you"), "t": utc_now(),
-                               "tool": asked.get("tool"), "command": asked.get("command")})
+            asked = lock.read_json(last) or {}
+            lock.write_atomic(path, json.dumps({"message": str(payload.get("message") or "The coder needs you"),
+                                                "t": utc_now(), "tool": asked.get("tool"),
+                                                "command": asked.get("command")}))
         elif os.path.exists(path):
             os.remove(path)
     except Exception:  # noqa: BLE001 - see the module docstring
@@ -82,12 +87,6 @@ def _asks_permission(payload: dict) -> bool:
     if kind:
         return kind == "permission_prompt"
     return "permission" in str(payload.get("message", "")).lower()
-
-
-def _write_json(path: str, data: dict) -> None:
-    with open(path + ".tmp", "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(path + ".tmp", path)
 
 
 def _scoping_changed(cwd: str) -> str | None:

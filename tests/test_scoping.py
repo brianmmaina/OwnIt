@@ -48,11 +48,13 @@ def test_entries_get_increasing_ids(shared):
 
 
 def test_resolve_moves_the_entry_and_ids_never_repeat(shared):
-    scoping.add_entry(shared, "reject", "wrong design", ME, step=3, sha="def5678")
+    scoping.add_entry(shared, "reject", "wrong design", ME, step=3, sha="def5678", reason="approach")
     scoping.resolve(shared, "S1", "9ab0cde123")
     doc = scoping.read(shared)
     assert doc["open"] == []
     assert doc["resolved"][0]["id"] == "S1" and doc["resolved"][0]["resolved_by"] == "9ab0cde"
+    assert doc["resolved"][0]["reason"] == "approach"
+    assert "### S1 reject #3 def5678 [approach] (" in Path(scoping.path(shared)).read_text(encoding="utf-8")
     assert scoping.add_entry(shared, "steer", "next", ME) == "S2"
 
 
@@ -65,6 +67,7 @@ def test_resolve_unknown_entry(shared):
 def test_round_trip(shared):
     scoping.add_entry(shared, "patch", "line one\nline two", ME, step=1, sha="aaaaaaa")
     scoping.add_entry(shared, "steer", "go", ME)
+    scoping.add_entry(shared, "reject", "redo", ME, step=2, sha="ccccccc", reason="scope")
     scoping.resolve(shared, "S2", "bbbbbbb")
     text = Path(scoping.path(shared)).read_text(encoding="utf-8")
     assert scoping.render(scoping.parse(text)) == text

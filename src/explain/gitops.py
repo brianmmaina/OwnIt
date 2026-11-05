@@ -44,67 +44,21 @@ def repo_root(cwd: str | None = None) -> str:
 # --- end salvaged skills/git-signoff/attest.py 223-252 ---
 
 
-# --- salvaged: jerrylin96/git-signoff skills/git-signoff/attest.py lines 1740-1757 @ c892880 (notes now refs/notes/explain) ---
-def _note_blob(repo: GitRepo, target: str) -> str | None:
-    proc = repo.git("notes", f"--ref={NOTES_REF}", "list", target, check=False)
-    return proc.stdout.strip() if proc.returncode == 0 and proc.stdout.strip() else None
-
-
-def _restore_notes(repo: GitRepo, prior: dict[str, str | None]) -> list[str]:
-    """Put each note back as it was before this run. Returns the steps that failed."""
-    failures = []
-    for target, blob in prior.items():
-        if blob is None:
-            proc = repo.git("notes", f"--ref={NOTES_REF}", "remove", "--ignore-missing", target, check=False)
-            action = f"remove the note on {target[:7]}"
-        else:
-            proc = repo.git("notes", f"--ref={NOTES_REF}", "add", "-f", "-C", blob, target, check=False)
-            action = f"restore the prior note on {target[:7]}"
-        if proc.returncode != 0:
-            failures.append(f"{action}: {proc.stderr.strip() or f'exit {proc.returncode}'}")
-    return failures
-# --- end salvaged skills/git-signoff/attest.py 1740-1757 ---
-
-
-# --- salvaged: jerrylin96/git-signoff skills/git-signoff/attest.py lines 1760-1780 @ c892880 (rollback that never claims a state that is not true) ---
-def _rollback_commit(repo: GitRepo) -> list[str]:
-    """Drop the attestation commit just written (soft: its tree equals its parent's).
-    Returns the failure, if any, so the caller never claims a removal that did not happen."""
-    proc = repo.git("reset", "-q", "--soft", "HEAD~1", check=False)
-    if proc.returncode != 0:
-        return [f"remove the attestation commit (git reset --soft HEAD~1): {proc.stderr.strip() or f'exit {proc.returncode}'}"]
-    return []
-
-
-def _rollback_error(code: int, message: str, failures: list[str]) -> ExplainError:
-    """The exit message must describe the repository as it *is*: when any
-    rollback step failed, say so loudly instead of asserting a clean state."""
-    if not failures:
-        return ExplainError(code, message)
-    return ExplainError(
-        code,
-        message
-        + " ROLLBACK INCOMPLETE — the repository is NOT back in its pre-commit state: "
-        + "; ".join(failures)
-        + ". Inspect `git log -1` and `git notes --ref=signoff list` before doing anything else.",
-    )
-# --- end salvaged skills/git-signoff/attest.py 1760-1780 ---
-
-
 # --- salvaged: jerrylin96/git-signoff skills/git-signoff/attest.py lines 1783-1799 @ c892880 (cat_sort_uniq notes merge + push) ---
-def push_notes(repo: GitRepo, remote: str = "origin") -> tuple[bool, bool, str | None]:
+def push_notes(repo: GitRepo, remote: str = "origin", ref: str = NOTES_REF,
+               tracking: str = NOTES_TRACKING_REF) -> tuple[bool, bool, str | None]:
     """(pushed, merged_remote, reason). Fetch origin's notes into the tracking
     ref (tolerating a remote with no notes yet), merge with cat_sort_uniq, push.
     Refusals are reported, never raised: the attestation commit stands."""
-    fetch = repo.git("fetch", remote, f"+{NOTES_REF}:{NOTES_TRACKING_REF}", check=False)
+    fetch = repo.git("fetch", remote, f"+{ref}:{tracking}", check=False)
     merged = False
     if fetch.returncode == 0:
-        merge = repo.git("notes", f"--ref={NOTES_REF}", "merge", "-s", "cat_sort_uniq", NOTES_TRACKING_REF, check=False)
+        merge = repo.git("notes", f"--ref={ref}", "merge", "-s", "cat_sort_uniq", tracking, check=False)
         if merge.returncode != 0:
             err = merge.stderr.strip().splitlines()
             return False, False, f"notes merge failed: {err[-1] if err else 'unknown error'}"
         merged = True
-    push = repo.git("push", remote, NOTES_REF, check=False)
+    push = repo.git("push", remote, ref, check=False)
     if push.returncode != 0:
         err = push.stderr.strip().splitlines()
         return False, merged, f"notes push refused: {err[-1] if err else 'unknown error'}"

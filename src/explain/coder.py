@@ -13,7 +13,7 @@ coder and B would wait on each other.
 
 import os
 import time
-from pathlib import Path
+from dataclasses import asdict
 
 from explain import commits, plan, scoping, state, window
 from explain.errors import EXIT_STALE, EXIT_USAGE, ExplainError
@@ -30,11 +30,6 @@ def _mark_seen(shared: str) -> None:
 
 def _plan_steps(shared: str) -> list:
     return plan.parse(scoping.read(shared)["plan"])
-
-
-def _step_json(step) -> dict:
-    return {"number": step.number, "title": step.title, "intent": step.intent, "touches": step.touches,
-            "acceptance": step.acceptance, "depends_on": step.depends_on, "risk": step.risk}
 
 
 def _fix(repo: GitRepo, feature: str, entries: list[dict]) -> dict | None:
@@ -55,10 +50,14 @@ def next_action(repo: GitRepo, feature: str, config: dict, wait: float = 60.0) -
         if fix:
             _mark_seen(shared)
             return {"action": "fix", "entry": fix, "steers": steers}
-        unreviewed = len(state.pending(repo, feature))
-        if window.may_start_next(unreviewed, config):
+        reject = commits.open_reject(entries)
+        unreviewed = len(commits.unreviewed(repo, feature))
+        if reject is None and window.may_start_next(unreviewed, config):
             break
         if time.monotonic() >= deadline:
+            if reject is not None:
+                return {"action": "waiting", "reason": f"the redo of #{reject['step']} ({reject['id']}) awaits review; "
+                                                       "no new step until it is approved"}
             return {"action": "waiting", "reason": f"{unreviewed} unreviewed commits (max {config['max_unverified']})"}
         time.sleep(POLL)
 
@@ -68,7 +67,7 @@ def next_action(repo: GitRepo, feature: str, config: dict, wait: float = 60.0) -
     _mark_seen(shared)
     for step in _plan_steps(shared):
         if step.number not in done:
-            return {"action": "go", "step": _step_json(step), "steers": steers}
+            return {"action": "go", "step": asdict(step), "steers": steers}
     return {"action": "done"}
 
 
@@ -82,14 +81,16 @@ def commit(repo: GitRepo, feature: str, config: dict, step: int, message: str, r
         entry = next((e for e in scoping.open_entries(shared) if e["id"] == resolves), None)
         if entry is None or entry["kind"] == "steer":
             raise ExplainError(EXIT_USAGE, f"{resolves} is not an open patch or reject")
-    elif not window.may_start_next(len(state.pending(repo, feature)), config):
+    elif commits.open_reject(scoping.open_entries(shared)) is not None:
+        raise ExplainError(EXIT_STALE, "a rejected step is being redone; no new step until the redo is approved")
+    elif not window.may_start_next(len(commits.unreviewed(repo, feature)), config):
         raise ExplainError(EXIT_STALE, "the window is full; run explain next and wait for review")
 
     work = state.worktree(repo, feature)
     branch = work.out("rev-parse", "--abbrev-ref", "HEAD")
     if branch != state.branch_a(feature):
         raise ExplainError(EXIT_USAGE, f"{work.path} is on {branch!r}, not {state.branch_a(feature)}")
-    _exclude_local_settings(work)
+    state.exclude_local_files(work)
     if not work.out("status", "--porcelain"):
         raise ExplainError(EXIT_USAGE, "nothing to commit in the worktree")
     trailer_block = f"Explain-Step: #{step}" + (f"\nExplain-Resolves: {resolves}" if resolves else "")
@@ -97,23 +98,3 @@ def commit(repo: GitRepo, feature: str, config: dict, step: int, message: str, r
     work.git("commit", "-q", "-m", message.strip(), "-m", trailer_block)
     return {"step": step, "commit": work.out("rev-parse", "HEAD"), "resolves": resolves}
 
-
-# Claude Code writes the coder's own permission choices here; they belong to the machine, never to a commit.
-LOCAL_ONLY = (".claude/settings.local.json",)
-
-
-def _exclude_local_settings(work) -> None:
-    """Keep Claude Code's local settings out of the coder's commits: list them in the repository's own exclude file
-    (info/exclude, shared by every worktree, never committed)."""
-    exclude = Path(work.out("rev-parse", "--git-common-dir"))
-    if not exclude.is_absolute():
-        exclude = Path(work.path) / exclude
-    exclude = exclude / "info" / "exclude"
-    exclude.parent.mkdir(parents=True, exist_ok=True)
-    lines = exclude.read_text(encoding="utf-8").splitlines() if exclude.exists() else []
-    missing = [p for p in LOCAL_ONLY if p not in lines]
-    if missing:
-        with exclude.open("a", encoding="utf-8") as f:
-            if lines and lines[-1] != "":
-                f.write("\n")
-            f.write("\n".join(missing) + "\n")

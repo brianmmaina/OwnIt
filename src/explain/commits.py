@@ -71,10 +71,7 @@ def _write(repo: GitRepo, feature: str, sha: str, explanation: str | None, verdi
             line += f" -> {verdict['entry']}"
     text = (f"# Commit {sha[:7]} (step #{step})\n\n## Explanation\n\n{explanation or NO_EXPLANATION}\n\n"
             f"## Verdict\n\n{line}\n")
-    path = _path(repo, feature, sha)
-    with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
-    os.replace(path + ".tmp", path)
+    lock.write_atomic(_path(repo, feature, sha), text)
 
 
 def put_explanation(repo: GitRepo, feature: str, sha: str, text: str) -> None:
@@ -101,7 +98,15 @@ def _row(repo: GitRepo, feature: str, sha: str) -> dict:
     return {"commit": sha, **trailers(repo, sha), "subject": repo.out("log", "-1", "--format=%s", sha),
             "explained": record["explanation"] is not None,
             "verdict": record["verdict"]["action"] if record["verdict"] else None,
-            "quiz": _quiz_result(repo, feature, sha)}
+            "quiz": _quiz_result(repo, feature, sha), "tests_run": _tests_result(repo, feature, sha)}
+
+
+def _tests_result(repo: GitRepo, feature: str, sha: str) -> bool | None:
+    """True / False when `explain test` ran at this commit, None when it did not (or could not run)."""
+    from explain import testing  # testing imports commits
+
+    run = testing.read(repo, feature, sha)
+    return None if run is None or not run.get("ran", True) else bool(run["passed"])
 
 
 def _quiz_result(repo: GitRepo, feature: str, sha: str) -> str | None:
@@ -111,9 +116,29 @@ def _quiz_result(repo: GitRepo, feature: str, sha: str) -> str | None:
     return record["result"] if record else None
 
 
-def _progress(doc: dict, history: list[dict], pending: list[str], max_unverified: int) -> dict:
+def unreviewed(repo: GitRepo, feature: str) -> list[str]:
+    """B..A commits with no verdict yet: what counts against the coder's lead (window.py)."""
+    return [sha for sha in state.pending(repo, feature) if read(repo, feature, sha)["verdict"] is None]
+
+
+def dropped_by(repo: GitRepo, feature: str) -> dict:
+    """{reject entry id: [shas it dropped, oldest first]}, from rejected/index.json (verdict._keep_rejected)."""
+    return lock.read_json(os.path.join(state.shared_dir(repo, feature), state.REJECTED_DIR, "index.json")) or {}
+
+
+def _subject(repo: GitRepo, sha: str) -> str:
+    return repo.git("log", "-1", "--format=%s", sha, check=False).stdout.strip()
+
+
+def open_reject(entries: list[dict]) -> dict | None:
+    """The open reject, if any: no new step until its redo is approved (window.py)."""
+    return next((e for e in entries if e["kind"] == "reject"), None)
+
+
+def _progress(doc: dict, history: list[dict], unreviewed_count: int, max_unverified: int) -> dict:
     """Where the feature stands, for the panel. working_on is the coder's next job as `explain next` would
-    answer it: {"kind": "fix", "entry"}, {"kind": "waiting"}, {"kind": "step", "number", "title"}, or None."""
+    answer it: {"kind": "fix", "entry"}, {"kind": "paused", "entry"} (a redo awaits review),
+    {"kind": "waiting"}, {"kind": "step", "number", "title"}, or None."""
     try:
         steps = plan.parse(doc["plan"]) if doc.get("plan") else []
     except ExplainError:
@@ -123,16 +148,21 @@ def _progress(doc: dict, history: list[dict], pending: list[str], max_unverified
     fix = next((e for e in doc["open"] if e["kind"] != "steer" and e["id"] not in addressed), None)
     committed = {row["step"] for row in history}
     todo = [s for s in steps if s.number not in committed]
+    reject = open_reject(doc["open"])
     if fix:
         working_on = {"kind": "fix", "entry": fix}
-    elif todo and len(pending) >= max_unverified:
+    elif todo and reject:
+        working_on = {"kind": "paused", "entry": reject}
+    elif todo and unreviewed_count >= max_unverified:
         working_on = {"kind": "waiting"}
     elif todo:
         working_on = {"kind": "step", "number": todo[0].number, "title": todo[0].title}
     else:
         working_on = None
+    highest = max(committed - {None}, default=-1)
+    skipped = [s.number for s in steps if s.number not in committed and s.number < highest]
     return {"total": len(steps), "on_b": len(numbers & {r["step"] for r in history if r["on_b"]}),
-            "working_on": working_on}
+            "working_on": working_on, "skipped": skipped}
 
 
 def status(repo: GitRepo, feature: str, config: dict) -> dict:
@@ -159,7 +189,13 @@ def status(repo: GitRepo, feature: str, config: dict) -> dict:
         doc, steps = {"open": [], "resolved": []}, set()  # not seeded yet
     blocking = [e for e in doc["open"] if e["kind"] != "steer"]
     committed = {row["step"] for row in history}
-    progress = _progress(doc, history, pending, int(config["max_unverified"]))
+    dropped = dropped_by(repo, feature)
+    rejected = [{**e, "subject": _subject(repo, e["sha"]),
+                 "dropped": [{"commit": d, "step": trailers(repo, d)["step"], "subject": _subject(repo, d)}
+                             for d in dropped.get(e["id"], [])]}
+                for e in doc["open"] + doc["resolved"] if e["kind"] == "reject"]
+    waiting = sum(1 for row in history if not row["on_b"] and row["verdict"] is None)
+    progress = _progress(doc, history, waiting, int(config["max_unverified"]))
     return {
         "feature": feature,
         "target": state.target(repo, feature)[0],
@@ -167,10 +203,12 @@ def status(repo: GitRepo, feature: str, config: dict) -> dict:
         "pending": [row for row in history if not row["on_b"]],
         "history": history,
         "open": doc["open"],
-        "rejected": [e for e in doc["open"] + doc["resolved"] if e["kind"] == "reject"],
+        "rejected": rejected,
+        "resolved": doc["resolved"],
         "done": bool(steps) and steps <= committed and not pending and not blocking,
         "interview": interview.read(repo, feature),
         "coder": state.coder_waiting(repo, feature),
+        "coder_idle": state.coder_idle(repo, feature),
         "progress": progress,
-        "window": {"unreviewed": len(pending), "max": int(config["max_unverified"])},
+        "window": {"unreviewed": waiting, "ahead": len(pending), "max": int(config["max_unverified"])},
     }

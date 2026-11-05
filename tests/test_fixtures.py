@@ -9,8 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from explain.signals import intensity_hints
-
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("fixture_build", ROOT / "fixtures" / "build.py")
 build = importlib.util.module_from_spec(_spec)
@@ -85,10 +83,3 @@ def test_seeded_out_of_plan_edit_in_step_5(repo):
     assert sorted(changed) == ["README.md", "notes/store.py"]
     assert "touches: README.md\n" in (dest / "plan.md").read_text()
 
-
-def test_batch_3_is_high_grade(repo):
-    dest, commits = repo
-    base, head = commits[4], commits[6]
-    numstat = git(dest, "diff", "--numstat", base, head)
-    diff = git(dest, "diff", base, head)
-    assert "schemas-migrations" in intensity_hints(numstat, diff, [])["tier2_triggers"]

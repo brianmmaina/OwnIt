@@ -2,12 +2,13 @@
 the list of features the Start flow offers to continue (docs/FLOW.md cards 1-3).
 
 grill-me runs in a read-only session, so it hands both files to the core on
-stdin (`explain spec save`, `explain plan save`); the core writes them into the
+stdin (`explain spec`, `explain plan save`); the core writes them into the
 feature's shared dir. Both are refused once the feature is seeded: after the
 gate the plan is fixed and changes go through scoping.md entries.
 """
 
 import os
+from dataclasses import asdict
 
 from explain import commits, lock, plan, scoping, state
 from explain.errors import EXIT_USAGE, ExplainError
@@ -24,20 +25,13 @@ def _unseeded(shared: str, what: str) -> None:
                                        "Use a patch or steer instead.")
 
 
-def _write(path: str, text: str) -> None:
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text if text.endswith("\n") else text + "\n")
-    os.replace(tmp, path)
-
-
 def save_plan(shared: str, text: str) -> dict:
     """Validate and store the draft plan.md. Returns {"path", "plan_rev", "steps"}."""
     steps = plan.parse(text)  # refuses an invalid plan before anything is written
     with lock.locked(shared):
         _unseeded(shared, "plan")
         target = os.path.join(shared, state.PLAN_FILE)
-        _write(target, text)
+        lock.write_atomic(target, text if text.endswith("\n") else text + "\n")
     return {"path": target, "plan_rev": plan.revision(text), "steps": len(steps)}
 
 
@@ -49,7 +43,7 @@ def save_spec(shared: str, text: str) -> dict:
     with lock.locked(shared):
         _unseeded(shared, "spec")
         target = os.path.join(shared, SPEC_FILE)
-        _write(target, text)
+        lock.write_atomic(target, text + "\n")  # check_spec strips the trailing newlines
     return {"path": target}
 
 
@@ -77,8 +71,7 @@ def draft(shared: str) -> dict:
         "plan": {
             "title": title[1].strip() if title else "untitled",
             "plan_rev": plan.revision(text),
-            "steps": [{"number": s.number, "title": s.title, "intent": s.intent, "touches": s.touches,
-                       "acceptance": s.acceptance, "depends_on": s.depends_on, "risk": s.risk} for s in steps],
+            "steps": [asdict(s) for s in steps],
         },
         "spec": bool(read_spec(shared)),
         "error": None,

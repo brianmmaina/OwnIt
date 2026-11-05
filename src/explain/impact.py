@@ -20,13 +20,14 @@ import ast
 import fnmatch
 import re
 
-from explain import commits, plan, quiz, scoping, state
+from explain import commits, plan, quiz, scoping, state, testing
 from explain.errors import ExplainError
 from explain.gitops import GitRepo
 
 MAX_SYMBOLS = 12
 MAX_USES = 15
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+_ACCEPTANCE = re.compile(r"^\W*(met|not met|unclear)\b[\s:.,-]*(.*)", re.IGNORECASE | re.DOTALL)
 _NOTE = re.compile(r"^\s*[-*]\s+`?(?P<file>[^\s:`]+):(?P<line>\d+)`?\s*(?::|-|—)\s*(?P<text>.+)$")
 
 
@@ -45,6 +46,20 @@ def notes(explanation: str | None) -> list[dict]:
         if match:
             out.append({"file": match["file"], "line": int(match["line"]), "text": match["text"].strip()})
     return out
+
+
+def acceptance(explanation: str | None) -> dict | None:
+    """The `## Acceptance` section: {"verdict": "met" | "not met" | "unclear", "text"}."""
+    if not explanation:
+        return None
+    _, found, rest = explanation.partition("## Acceptance")
+    if not found:
+        return None
+    body = rest.split("\n## ", 1)[0].strip()
+    match = _ACCEPTANCE.match(body)
+    if not match:
+        return {"verdict": "unclear", "text": body}
+    return {"verdict": match[1].lower(), "text": body}
 
 
 def is_test(path: str) -> bool:
@@ -171,6 +186,16 @@ def show(repo: GitRepo, feature: str, sha: str) -> dict:
     changed_tests = [f["path"] for f in files if is_test(f["path"])]
     covering = sorted({u["file"] for u in used_by if is_test(u["file"]) and u["file"] not in changed_tests})
     title, plan_facts = _plan(repo, feature, marks["step"], files)
+    replaces = None
+    if marks["resolves"]:
+        try:
+            doc = scoping.read(state.shared_dir(repo, feature))
+            entry = next((e for e in doc["open"] + doc["resolved"] if e["id"] == marks["resolves"]), None)
+        except ExplainError:
+            entry = None
+        if entry and entry["kind"] == "reject" and entry["sha"]:
+            full = repo.git("rev-parse", "--verify", "-q", f"{entry['sha']}^{{commit}}", check=False).stdout.strip()
+            replaces = {"commit": full or entry["sha"], "reason": entry.get("reason"), "note": entry["note"]}
     return {
         "commit": sha,
         "parent": parent,
@@ -181,9 +206,12 @@ def show(repo: GitRepo, feature: str, sha: str) -> dict:
         "notes": notes(record["explanation"]),
         "verdict": record["verdict"],
         "quiz": quiz.read(repo, feature, sha),
+        "tests_run": testing.read(repo, feature, sha),
+        "acceptance": acceptance(record["explanation"]),
         "files": files,
         "symbols": [{k: v for k, v in s.items() if k != "short"} for s in symbols],
         "used_by": used_by,
         "tests": {"changed": changed_tests, "covering": covering},
         "plan": plan_facts,
+        "replaces": replaces,
     }

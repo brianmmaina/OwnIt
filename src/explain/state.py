@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 
+from explain import lock
 from explain.config import integration_branch
 from explain.errors import EXIT_STALE, EXIT_USAGE, ExplainError
 from explain.gitops import GitRepo, git_common_dir
@@ -31,6 +32,8 @@ TARGET_FILE = "target"  # "<target branch> <base sha>", fixed at start
 WORKTREE_DIR = "work"
 CODER_FILE = "coder.json"  # written by the hook while the coder waits on the engineer (a permission prompt)
 LAST_TOOL_FILE = "coder-last.json"  # the coder's latest tool call, so the panel can say what it is asking for
+CODER_IDLE_FILE = "coder-idle"  # the coder's Claude Code ended its turn; the panel restarts it when there is work
+REJECTED_DIR = "rejected"  # rejected/index.json: reject entry -> the commits it dropped
 LOCAL_SETTINGS = ".claude/settings.local.json"  # per-feature allow rules, in A's worktree (git path: always "/")
 INTERVIEW_FILE = "interview.md"  # the explainer's signoff summary, read by attest
 
@@ -53,11 +56,6 @@ def branch_a(feature: str) -> str:
 
 def shared_dir(repo: GitRepo, feature: str) -> str:
     return os.path.join(git_common_dir(repo), "explain", check_feature(feature))
-
-
-def commit_file(repo: GitRepo, feature: str, sha: str) -> str:
-    """commits/<sha>.md: the explanation and verdict for one commit."""
-    return os.path.join(shared_dir(repo, feature), COMMITS_DIR, f"{sha}.md")
 
 
 def refs(repo: GitRepo, feature: str) -> dict:
@@ -152,13 +150,18 @@ def start(repo: GitRepo, feature: str, config: dict) -> dict:
     return {"feature": feature, "target": name, "refs": {"b": tip, "a": tip}, "shared": shared, "worktree": work}
 
 
+def rejected_ref(feature: str, sha: str = "") -> str:
+    """Keeps a rejected commit reachable (not garbage-collected) so its diff can still be shown."""
+    return f"refs/explain/rejected/{check_feature(feature)}" + (f"/{sha}" if sha else "")
+
+
+def coder_idle(repo: GitRepo, feature: str) -> bool:
+    return os.path.exists(os.path.join(shared_dir(repo, feature), CODER_IDLE_FILE))
+
+
 def coder_waiting(repo: GitRepo, feature: str) -> dict | None:
     """{"message", "t", "tool", "command"} while the coder's Claude Code waits on the engineer, else None."""
-    try:
-        with open(os.path.join(shared_dir(repo, feature), CODER_FILE), encoding="utf-8") as fh:
-            return json.load(fh)
-    except (FileNotFoundError, ValueError):
-        return None
+    return lock.read_json(os.path.join(shared_dir(repo, feature), CODER_FILE))
 
 
 def discard(repo: GitRepo, feature: str) -> dict:
@@ -174,6 +177,8 @@ def discard(repo: GitRepo, feature: str) -> dict:
     for branch in (branch_a(feature), branch_b(feature)):
         if repo.git("branch", "-D", branch, check=False).returncode == 0:
             removed.append(branch)
+    for ref in repo.out("for-each-ref", "--format=%(refname)", f"{rejected_ref(feature)}/").split():
+        repo.git("update-ref", "-d", ref, check=False)
     if os.path.exists(shared):
         shutil.rmtree(shared)
         removed.append(shared)
@@ -182,18 +187,29 @@ def discard(repo: GitRepo, feature: str) -> dict:
     return {"feature": feature, "removed": removed}
 
 
+BUILD_OUTPUT = ("__pycache__/", "*.pyc", ".DS_Store", "node_modules/")  # never the coder's work, even without a .gitignore
+
+
+def exclude_local_files(repo: GitRepo) -> None:
+    """List LOCAL_SETTINGS and common build output in the repository's own exclude file (info/exclude, shared by
+    every worktree, never committed), so Claude Code's per-machine permission choices and stray build files never
+    land in a commit. Files already tracked are unaffected."""
+    exclude = os.path.join(git_common_dir(repo), "info", "exclude")
+    os.makedirs(os.path.dirname(exclude), exist_ok=True)
+    lines = open(exclude, encoding="utf-8").read().splitlines() if os.path.exists(exclude) else []
+    missing = [p for p in ("/" + LOCAL_SETTINGS, *BUILD_OUTPUT) if p not in lines]
+    if missing:
+        with open(exclude, "a", encoding="utf-8") as fh:
+            fh.write(("\n" if lines and lines[-1] else "") + "\n".join(missing) + "\n")
+
+
 def allow(repo: GitRepo, feature: str, rule: str) -> dict:
     """`explain allow <rule>`: let this feature's coder run `rule` (e.g. `Bash(pytest:*)`) without asking.
     Written to settings.local.json in A's worktree, which git ignores for every worktree (info/exclude), so the
     rule never lands in a commit."""
     if not re.fullmatch(r"[A-Za-z]+(\([^()]+\))?", rule):
         raise ExplainError(EXIT_USAGE, f"not a permission rule: {rule!r} (expected e.g. Bash(pytest:*))")
-    exclude = os.path.join(git_common_dir(repo), "info", "exclude")
-    os.makedirs(os.path.dirname(exclude), exist_ok=True)
-    lines = open(exclude, encoding="utf-8").read().splitlines() if os.path.exists(exclude) else []
-    if "/" + LOCAL_SETTINGS not in lines:
-        with open(exclude, "a", encoding="utf-8") as fh:
-            fh.write(("\n" if lines and lines[-1] else "") + "/" + LOCAL_SETTINGS + "\n")
+    exclude_local_files(repo)
     path = os.path.join(shared_dir(repo, feature), WORKTREE_DIR, *LOCAL_SETTINGS.split("/"))
     try:
         with open(path, encoding="utf-8") as fh:

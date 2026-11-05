@@ -5,6 +5,8 @@ the only writer of scoping.md and commits/<sha>.md, and two CLI calls (say, a
 verdict and a steer) can still race. A writer killed while holding the lock
 leaves it behind; it is cleared at once when its pid is gone (POSIX) or once
 it is older than STALE_AFTER (every platform).
+
+write_atomic() and read_json() are how the core writes and reads its files there.
 """
 
 import json
@@ -96,3 +98,19 @@ def locked(directory: str):
             os.remove(lock)
         except FileNotFoundError:
             pass
+
+
+def write_atomic(path: str, text: str) -> None:
+    """Write UTF-8 text with LF endings to a temp file, then swap it in, so a reader never sees half a file."""
+    with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    os.replace(path + ".tmp", path)
+
+
+def read_json(path: str):
+    """The parsed JSON file, or None when it is missing or not valid JSON."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (FileNotFoundError, ValueError):
+        return None

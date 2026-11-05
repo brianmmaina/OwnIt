@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from explain import state, window
+from explain import commits, state, window
 from explain.errors import EXIT_STALE, EXIT_USAGE, ExplainError
 from explain.gitops import GitRepo
 from helpers import commit_file, git
@@ -31,7 +31,7 @@ def test_a_and_b_can_coexist(scratch_repo):
 def test_shared_dir_is_in_the_common_dir(scratch_repo):
     repo = GitRepo(str(scratch_repo))
     assert state.shared_dir(repo, "tags") == os.path.join(str(scratch_repo), ".git", "explain", "tags")
-    assert state.commit_file(repo, "tags", "abc").endswith(os.path.join("explain", "tags", "commits", "abc.md"))
+    assert commits._path(repo, "tags", "abc").endswith(os.path.join("explain", "tags", "commits", "abc.md"))
 
 
 def test_refs_of_an_unstarted_feature(scratch_repo):

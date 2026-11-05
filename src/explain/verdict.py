@@ -7,23 +7,29 @@ commit sha. Only the engineer records verdicts: the PreToolUse hook denies
 
 B holds approved commits only, so approving is what moves B.
 
-- approve: resolves the scoping entry the commit names (Explain-Resolves), and
+- approve: needs a passed approval quiz for the commit (quiz.py) when the repo
+  requires one (config require_quiz, default on); --force overrides. Resolves the scoping entry the commit names (Explain-Resolves), and
   any entry before it in a chain of fixes to fixes.
 - patch: adds a patch entry to scoping.md; the commit stays in B..A.
-- reject: adds a reject entry and resets A to the commit's parent. Everything
-  after it was unreviewed (reviews are in order), so nothing reviewed is lost.
+- reject: adds a reject entry with its reason type and resets A to the commit's
+  parent. Everything after it was unreviewed (reviews are in order), so nothing
+  reviewed is lost. The dropped commits are kept for reference: a ref keeps each
+  reachable, and rejected/index.json maps the entry to them.
 
 After any verdict B walks forward over each commit that is approved, or patched
 with its entry resolved, and stops at the first that is neither.
 """
 
+import json
 import os
 
-from explain import commits, scoping, state
+from explain import commits, lock, quiz, scoping, state
 from explain.errors import EXIT_STALE, EXIT_USAGE, ExplainError
 from explain.gitops import GitRepo
 
 ACTIONS = ("approve", "patch", "reject")
+# Why a commit was rejected, for the coder's redo and for the study (docs/FLOW.md card 8).
+REJECT_REASONS = ("misread-plan", "approach", "bug", "scope", "quality", "other")
 
 
 def reviewer(repo: GitRepo) -> str:
@@ -73,7 +79,8 @@ def _advance(repo: GitRepo, feature: str, shared: str) -> str:
     return new_b
 
 
-def record(repo: GitRepo, feature: str, sha: str, action: str, by: str, note: str = "") -> dict:
+def record(repo: GitRepo, feature: str, sha: str, action: str, by: str, note: str = "", reason: str | None = None,
+           force: bool = False, require_quiz: bool = False) -> dict:
     """Apply one verdict and return {"commit", "action", "entry", "b"}. EXIT_STALE
     when sha is not the next commit to review; EXIT_USAGE for an unknown action
     or a patch / reject without a note."""
@@ -81,28 +88,50 @@ def record(repo: GitRepo, feature: str, sha: str, action: str, by: str, note: st
         raise ExplainError(EXIT_USAGE, f"unknown action {action!r}; use one of {', '.join(ACTIONS)}")
     if action != "approve" and not note.strip():
         raise ExplainError(EXIT_USAGE, f"{action} needs --note: it is what the coder reads")
+    if action == "reject" and reason not in REJECT_REASONS:
+        raise ExplainError(EXIT_USAGE, f"reject needs --reason, one of {', '.join(REJECT_REASONS)}")
     sha = commits.full_sha(repo, sha)
     expected = next_to_review(repo, feature)
     if sha != expected:
         hint = f"next is {expected[:7]}" if expected else "nothing is awaiting review"
         raise ExplainError(EXIT_STALE, f"{sha[:7]} is not the next commit to review ({hint}); review in order")
 
+    if action == "approve" and require_quiz and not force:
+        taken = quiz.read(repo, feature, sha)
+        if not taken or taken["result"] != "pass":
+            raise ExplainError(EXIT_STALE, f"{sha[:7]} has no passed approval quiz; take the quiz in the panel, "
+                                           "or approve with --force")
     shared = state.shared_dir(repo, feature)
     step = commits.trailers(repo, sha)["step"]
     entry = None
     if action == "approve":
         _resolve_chain(repo, feature, shared, sha)
     else:
-        entry = scoping.add_entry(shared, action, note, by, step=step, sha=sha)
+        entry = scoping.add_entry(shared, action, note, by, step=step, sha=sha,
+                                  reason=reason if action == "reject" else None)
     if action != "reject":
         commits.put_verdict(repo, feature, sha, action, by, entry)
     else:  # the reject entry in scoping.md is the record; the commit itself goes
         a = state.refs(repo, feature)["a"]
-        dropped = repo.out("rev-list", f"{sha}~1..{a}").split()
+        dropped = repo.out("rev-list", "--reverse", f"{sha}~1..{a}").split()
+        _keep_rejected(repo, feature, shared, entry, dropped)
         state.worktree(repo, feature).git("reset", "-q", "--hard", f"{sha}~1")
-        for gone in dropped:
-            try:
-                os.remove(os.path.join(shared, state.COMMITS_DIR, f"{gone}.md"))
-            except FileNotFoundError:
-                pass
     return {"commit": sha, "action": action, "entry": entry, "b": _advance(repo, feature, shared)}
+
+
+def _keep_rejected(repo: GitRepo, feature: str, shared: str, entry: str, dropped: list[str]) -> None:
+    """Keep the dropped commits reachable (a ref each) and note which entry dropped them, so the panel can still
+    show what was rejected and compare the redo with it. Their review records go."""
+    folder = os.path.join(shared, state.REJECTED_DIR)
+    os.makedirs(folder, exist_ok=True)
+    with lock.locked(shared):
+        for gone in dropped:
+            repo.git("update-ref", state.rejected_ref(feature, gone), gone)
+            src = os.path.join(shared, state.COMMITS_DIR, f"{gone}.md")
+            if os.path.exists(src):
+                os.remove(src)
+        index_path = os.path.join(folder, "index.json")
+        index = lock.read_json(index_path) or {}
+        index[entry] = dropped
+        lock.write_atomic(index_path, json.dumps(index, indent=2))
+

@@ -19,31 +19,34 @@ An interview is about the code as it was: once B moves, it is stale.
 import os
 import re
 
-from explain import lock, state
+from explain import gsa, lock, state
 from explain.errors import EXIT_USAGE, ExplainError, utc_now
 from explain.gitops import GitRepo
 
 ASSESSMENTS = ("pass", "fail")
 _FIELD = re.compile(r"^(assessment|b|t): (\S+)$")
+_LIST = re.compile(r"^(tradeoff|risk): (.+)$")
 
 
 def _path(repo: GitRepo, feature: str) -> str:
     return os.path.join(state.shared_dir(repo, feature), state.INTERVIEW_FILE)
 
 
-def put(repo: GitRepo, feature: str, assessment: str, summary: str) -> dict:
+def put(repo: GitRepo, feature: str, assessment: str, summary: str, tradeoffs: list[str] | None = None,
+        risks: list[str] | None = None) -> dict:
+    """tradeoffs / risks: what the engineer acknowledged in the interview, one line each (GSA trailers)."""
+    tradeoffs = [gsa.single_line("trade-off", t) for t in tradeoffs or [] if t.strip()]
+    risks = [gsa.single_line("risk", r) for r in risks or [] if r.strip()]
     if assessment not in ASSESSMENTS:
         raise ExplainError(EXIT_USAGE, f"assessment must be one of {', '.join(ASSESSMENTS)}")
     if not summary.strip():
         raise ExplainError(EXIT_USAGE, "the interview summary is empty")
     record = {"assessment": assessment, "b": state.refs(repo, feature)["b"], "t": utc_now(),
-              "summary": summary.strip()}
-    path = _path(repo, feature)
+              "summary": summary.strip(), "tradeoffs": tradeoffs, "risks": risks}
+    lists = "".join(f"tradeoff: {t}\n" for t in tradeoffs) + "".join(f"risk: {r}\n" for r in risks)
     with lock.locked(state.shared_dir(repo, feature)):
-        with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(f"# Interview\n\nassessment: {assessment}\nb: {record['b']}\nt: {record['t']}\n\n"
-                     f"{record['summary']}\n")
-        os.replace(path + ".tmp", path)
+        lock.write_atomic(_path(repo, feature), f"# Interview\n\nassessment: {assessment}\nb: {record['b']}\n"
+                          f"t: {record['t']}\n{lists}\n{record['summary']}\n")
     return record
 
 
@@ -59,5 +62,7 @@ def read(repo: GitRepo, feature: str) -> dict | None:
     fields = {m[1]: m[2] for m in map(_FIELD.match, head.splitlines()) if m}
     if "assessment" not in fields or "b" not in fields:
         return None
+    lists = [m for m in map(_LIST.match, head.splitlines()) if m]
     return {"assessment": fields["assessment"], "b": fields["b"], "t": fields.get("t"), "summary": summary.strip(),
+            "tradeoffs": [m[2] for m in lists if m[1] == "tradeoff"], "risks": [m[2] for m in lists if m[1] == "risk"],
             "current": fields["b"] == state.refs(repo, feature)["b"]}

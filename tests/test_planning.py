@@ -140,12 +140,17 @@ def test_target_falls_back_to_the_current_branch(tmp_path, monkeypatch):
 
 def test_config_set_and_validation(repo):
     result = run("config", "--set", "max_unverified=3", "--set", "integration_branch=main")
-    assert result["settings"] == {"integration_branch": "main", "max_unverified": 3}
+    assert result["settings"] == {"integration_branch": "main", "max_unverified": 3, "require_quiz": True,
+                                  "test_command": None, "test_timeout": 300}
     assert result["initialized"] is False  # no hook in .claude/settings.json yet
     assert "main" in result["branches"]
     assert run("config", "--set", "max_unverified=0")["code"] == 2
     assert run("config", "--set", "integration_branch=explain/x")["code"] == 2
     assert run("config", "--set", "colour=blue")["code"] == 2
+    assert run("config", "--set", "require_quiz=maybe")["code"] == 2
+    assert run("config", "--set", "test_timeout=5")["code"] == 2
+    changed = run("config", "--set", "require_quiz=false", "--set", "test_command=make test")["settings"]
+    assert changed["require_quiz"] is False and changed["test_command"] == "make test"
     assert run("config", "--set", "integration_branch=")["settings"]["integration_branch"] is None
 
 

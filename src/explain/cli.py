@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 from explain import (
@@ -17,7 +18,9 @@ from explain import (
     coder,
     commits,
     config,
+    engineer,
     gitops,
+    harness,
     hook,
     impact,
     install,
@@ -28,15 +31,10 @@ from explain import (
     quiz,
     scoping,
     state,
+    testing,
     verdict,
 )
 from explain.errors import EXIT_USAGE, ExplainError
-
-# docs/CONTRACT.md section 4. start/seed set a feature up; next/commit are the
-# coder's; explanation is the explain agent's; verdict/steer/attest are the
-# engineer's (the hook keeps agents off verdict and attest).
-COMMANDS = ("init", "config", "features", "profile", "start", "spec", "seed", "status", "show", "plan", "next", "commit", "explanation", "quiz", "interview",
-            "verdict", "steer", "attest", "discard", "allow", "hook", "mcp")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -46,26 +44,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = p.add_subparsers(dest="command")
 
-    # "plan" has one sub-subcommand: "check".
-    # Usage: explain plan check [path]
-    plan_parser = sub.add_parser("plan")
-    plan_sub = plan_parser.add_subparsers(dest="subcommand")
-
-    # explain plan check [path] — validate plan.md, print parsed steps.
-    # "path" is optional; defaults to "plan.md" at the repo root.
+    # explain plan check [path] | save | show: validate a plan.md (default: plan.md at the repo root); the draft
+    # plan on stdin into the shared dir (grill-me); the draft's steps (the panel's approval view).
+    plan_sub = sub.add_parser("plan").add_subparsers(dest="subcommand")
     check_parser = plan_sub.add_parser("check")
     check_parser.add_argument("path", nargs="?", default="plan.md")
     check_parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
-
-    # explain plan save [--feature f] — the draft plan on stdin, into the shared dir (grill-me).
-    save_parser = plan_sub.add_parser("save")
-    save_parser.add_argument("--feature")
-    save_parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
-
-    # explain plan show [--feature f] — the draft plan's steps, for the panel's approval view.
-    show_parser = plan_sub.add_parser("show")
-    show_parser.add_argument("--feature")
-    show_parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    for name in ("save", "show"):
+        draft_parser = plan_sub.add_parser(name)
+        draft_parser.add_argument("--feature")
+        draft_parser.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
 
     def command(name: str, feature: bool = True) -> argparse.ArgumentParser:
         parser = sub.add_parser(name)
@@ -98,13 +86,21 @@ def build_parser() -> argparse.ArgumentParser:
     quiz_parser.add_argument("--summary", required=True)
     quiz_parser.add_argument("--asked", type=int, default=0)
     quiz_parser.add_argument("--missed", type=int, default=0)
+    engineer_parser = command("engineer")  # no --kind: print what is known
+    engineer_parser.add_argument("--kind", help="add a note: solid, shaky or misconception")
+    engineer_parser.add_argument("--text", help="the note, one line")
     interview_parser = command("interview")
     interview_parser.add_argument("--assessment", choices=interview.ASSESSMENTS, required=True)
     interview_parser.add_argument("--summary", required=True)
+    interview_parser.add_argument("--tradeoff", action="append", default=[], help="an acknowledged trade-off (repeat)")
+    interview_parser.add_argument("--risk", action="append", default=[], help="an acknowledged risk (repeat)")
     verdict_parser = command("verdict")
     verdict_parser.add_argument("sha")
     verdict_parser.add_argument("action", choices=verdict.ACTIONS)
     verdict_parser.add_argument("--note", default="")
+    verdict_parser.add_argument("--reason", choices=verdict.REJECT_REASONS, help="why a reject (required for reject)")
+    verdict_parser.add_argument("--force", action="store_true", help="approve without a passed approval quiz")
+    command("test").add_argument("sha")
     command("steer").add_argument("text")
     command("init", feature=False).add_argument("--commit", action="store_true", help="commit what init wrote")
     command("discard", feature=False).add_argument("name")
@@ -113,73 +109,11 @@ def build_parser() -> argparse.ArgumentParser:
     attest_parser.add_argument("--interview", choices=("passed", "failed"), required=True)
     attest_parser.add_argument("--summary", help="the interview record (default: the one `explain interview` saved)")
     attest_parser.add_argument("--no-push", action="store_true", help="stop after the local commit and note")
+    attest_parser.add_argument("--conversation", help="the explain agent's Claude Code session id (its transcript)")
+    attest_parser.add_argument("--no-transcript-ok", action="store_true",
+                               help="attest without the interview transcript's digest (GSA NO_TRANSCRIPT_DIGEST)")
     sub.add_parser("hook")  # reads the PreToolUse JSON on stdin; prints a decision or nothing
-
-    # Not implemented yet.
-    for name in COMMANDS:
-        if name not in sub.choices:
-            sub.add_parser(name)
-
     return p
-
-
-# ---------------------------------------------------------------------------
-# plan check: validate plan.md and print the parsed steps as JSON.
-# ---------------------------------------------------------------------------
-def _plan_check(args) -> int:
-    # The default plan.md lives at the repo root, even if the terminal is in a
-    # subfolder like src/. An explicit path is relative to the current folder.
-    root = gitops.repo_root()
-    path = os.path.join(root, "plan.md") if args.path == "plan.md" else os.path.abspath(args.path)
-
-    # Read the plan file from disk.
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except FileNotFoundError:
-        raise ExplainError(EXIT_USAGE, f"no plan at {path}") from None
-
-    # plan.parse() does ALL validation (Brian's code).
-    # If the plan is invalid it raises ExplainError(EXIT_USAGE, message)
-    # and we never reach the next line — the except block handles it.
-    # If it returns, the plan is valid and we get a list of Step objects.
-    # Each Step has: .number, .title, .intent, .touches, .acceptance,
-    #                .depends_on, .risk
-    steps = plan.parse(text)
-
-    # plan.revision() computes the SHA-256 hash of the plan text (Brian's code).
-    # Returns a string like "sha256:abc123..."
-    rev = plan.revision(text)
-
-    # Build the success output exactly as CONTRACT section 4 specifies.
-    result = {
-        "ok": True,
-        "plan_rev": rev,
-        "steps": [
-            {
-                "number": step.number,
-                "title": step.title,
-                "intent": step.intent,
-                "touches": step.touches,
-                "acceptance": step.acceptance,
-                "depends_on": step.depends_on,
-                "risk": step.risk,
-            }
-            for step in steps
-        ],
-    }
-
-    if args.json:
-        # --json: print exactly one JSON object to stdout (CONTRACT section 4).
-        print(json.dumps(result))
-    else:
-        # Human-readable summary when --json is not passed.
-        print(f"plan ok: {len(steps)} step(s), revision {rev}")
-        for step in steps:
-            risk_tag = f" [risk: {step.risk}]" if step.risk else ""
-            print(f"  #{step.number} {step.title}{risk_tag}")
-
-    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -187,6 +121,14 @@ def _plan_check(args) -> int:
 # ---------------------------------------------------------------------------
 def _repo() -> gitops.GitRepo:
     return gitops.GitRepo(gitops.repo_root())
+
+
+def _read(path: str, what: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except FileNotFoundError:
+        raise ExplainError(EXIT_USAGE, f"no {what} at {path}") from None
 
 
 def _settings(repo: gitops.GitRepo) -> dict:
@@ -207,23 +149,12 @@ def _seed(args):
     feature = state.feature_from(repo, args.feature)
     shared = state.shared_dir(repo, feature)
     path = os.path.abspath(args.plan) if args.plan else os.path.join(shared, state.PLAN_FILE)
-    try:
-        with open(path, encoding="utf-8") as fh:
-            text = fh.read()
-    except FileNotFoundError:
-        raise ExplainError(EXIT_USAGE, f"no plan at {path}") from None
+    text = _read(path, "plan")
     plan.parse(text)  # refuses an invalid plan
     if path != os.path.join(shared, state.PLAN_FILE):
         with open(os.path.join(shared, state.PLAN_FILE), "w", encoding="utf-8") as fh:
             fh.write(text)
-    if args.spec:
-        try:
-            with open(os.path.abspath(args.spec), encoding="utf-8") as fh:
-                spec = fh.read()
-        except FileNotFoundError:
-            raise ExplainError(EXIT_USAGE, f"no spec at {args.spec}") from None
-    else:
-        spec = planning.read_spec(shared)
+    spec = _read(os.path.abspath(args.spec), "spec") if args.spec else planning.read_spec(shared)
     result = {"scoping": scoping.seed(shared, text, spec), "plan_rev": plan.revision(text), "spec": bool(spec.strip())}
     return result, f"seeded {feature}: the coder can start"
 
@@ -246,10 +177,10 @@ def _config(args):
     result = {
         "initialized": os.path.isfile(os.path.join(root, config.CONFIG_RELPATH)) and _has_hook(root),
         "settings": {"integration_branch": config.read_config(root).get("integration_branch"),
-                     "max_unverified": settings["max_unverified"]},
+                     "max_unverified": settings["max_unverified"], "require_quiz": settings["require_quiz"],
+                     "test_command": settings["test_command"], "test_timeout": settings["test_timeout"]},
         "target": {"name": target, "source": source},
         "branches": branches,
-        "settable": config.SETTABLE,
     }
     return result, f"target {target} ({source}); coder may be {settings['max_unverified']} ahead"
 
@@ -285,6 +216,17 @@ def _spec(args):
     return result, f"spec saved for {feature}"
 
 
+def _plan_check(args):
+    # The default plan.md is at the repo root, even from a subfolder; an explicit path is relative to the cwd.
+    root = gitops.repo_root()
+    text = _read(os.path.join(root, "plan.md") if args.path == "plan.md" else os.path.abspath(args.path), "plan")
+    steps = plan.parse(text)
+    rev = plan.revision(text)
+    lines = [f"plan ok: {len(steps)} step(s), revision {rev}"]
+    lines += [f"  #{s.number} {s.title}" + (f" [risk: {s.risk}]" if s.risk else "") for s in steps]
+    return {"plan_rev": rev, "steps": [asdict(s) for s in steps]}, "\n".join(lines)
+
+
 def _plan_save(args):
     repo = _repo()
     feature = state.feature_from(repo, args.feature)
@@ -298,6 +240,13 @@ def _plan_show(args):
     result = {"feature": feature, **planning.draft(state.shared_dir(repo, feature))}
     steps = (result["plan"] or {}).get("steps", [])
     return result, "\n".join(f"#{s['number']} {s['title']}" for s in steps) or (result["error"] or "no plan yet")
+
+
+def _plan(args):
+    handler = {"check": _plan_check, "save": _plan_save, "show": _plan_show}.get(args.subcommand)
+    if handler is None:
+        raise ExplainError(EXIT_USAGE, "explain plan needs 'check', 'save' or 'show'")
+    return handler(args)
 
 
 def _status(args):
@@ -340,6 +289,13 @@ def _show(args):
     return result, "\n".join(lines)
 
 
+def _test(args):
+    repo = _repo()
+    result = testing.run(repo, state.feature_from(repo, args.feature), args.sha, _settings(repo))
+    word = "passed" if result["passed"] else "failed" if result["ran"] else "could not run"
+    return result, f"{result['commit'][:7]}: {result['command'] or 'tests'} {word}\n{result['tail']}"
+
+
 def _quiz(args):
     repo = _repo()
     feature = state.feature_from(repo, args.feature)
@@ -347,17 +303,28 @@ def _quiz(args):
     return result, f"quiz {args.result} for {result['commit'][:7]}; the panel records the approval"
 
 
+def _engineer(args):
+    repo = _repo()
+    if args.kind:
+        entry = engineer.add(repo, state.feature_from(repo, args.feature), args.kind, args.text or "")
+        return entry, f"noted: {entry['kind']}: {entry['text']}"
+    entries = engineer.read(repo)
+    return {"entries": entries}, "\n".join(f"{e['kind']} ({e['feature']}): {e['text']}" for e in entries) or "nothing yet"
+
+
 def _interview(args):
     repo = _repo()
     feature = state.feature_from(repo, args.feature)
-    result = interview.put(repo, feature, args.assessment, args.summary)
+    result = interview.put(repo, feature, args.assessment, args.summary, args.tradeoff, args.risk)
     return result, f"interview recorded ({args.assessment}); the engineer attests from the panel or with explain attest"
 
 
 def _verdict(args):
     repo = _repo()
     feature = state.feature_from(repo, args.feature)
-    result = verdict.record(repo, feature, args.sha, args.action, verdict.reviewer(repo), args.note)
+    result = verdict.record(repo, feature, args.sha, args.action, verdict.reviewer(repo), args.note,
+                            reason=args.reason, force=args.force,
+                            require_quiz=bool(_settings(repo).get("require_quiz", True)))
     entry = f" ({result['entry']})" if result["entry"] else ""
     return result, f"{args.action} {result['commit'][:7]}{entry}; B is at {result['b'][:7]}"
 
@@ -391,8 +358,15 @@ def _allow(args):
 def _attest(args):
     repo = _repo()
     feature = state.feature_from(repo, args.feature)
+    root = os.path.dirname(gitops.git_common_dir(repo))
+    adapter = (harness.ClaudeCodeAdapter(args.conversation, cwd=root) if args.conversation
+               else harness.resolve_adapter(cwd=root))
+    transcript = adapter.fetch_transcript_bytes() if adapter else None
+    conversation = adapter.resolve_conversation_id() if adapter else None
     result = attest.attest(repo, feature, verdict.reviewer(repo), args.interview, args.summary,
-                           push=not args.no_push)
+                           push=not args.no_push, transcript=transcript, conversation_id=conversation,
+                           ack_no_transcript=args.no_transcript_ok,
+                           harness_id=adapter.harness_id if adapter else "claude-code")
     lines = [f"attested {feature}: {result['commit'][:7]} on {state.branch_b(feature)}"]
     lines += [f"PR: {result['pr']}"] if result["pr"] else []
     lines += [f"compare: {result['compare']}"] if result["compare"] else []
@@ -415,9 +389,10 @@ def _hook() -> int:
     return 0
 
 
-HANDLERS = {"config": _config, "features": _features, "profile": _profile, "spec": _spec, "init": _init, "attest": _attest, "seed": _seed, "start": _start, "status": _status, "show": _show,
-            "next": _next, "commit": _commit, "explanation": _explanation, "quiz": _quiz, "interview": _interview,
-            "verdict": _verdict, "steer": _steer, "discard": _discard, "allow": _allow}
+HANDLERS = {"config": _config, "features": _features, "profile": _profile, "spec": _spec, "init": _init, "attest": _attest,
+            "seed": _seed, "start": _start, "status": _status, "show": _show, "plan": _plan, "next": _next,
+            "commit": _commit, "explanation": _explanation, "quiz": _quiz, "test": _test, "interview": _interview,
+            "engineer": _engineer, "verdict": _verdict, "steer": _steer, "discard": _discard, "allow": _allow}
 
 
 # ---------------------------------------------------------------------------
@@ -446,27 +421,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command is None:
             raise ExplainError(EXIT_USAGE, "no command given; see explain --help")
-
-        if args.command == "plan":
-            if args.subcommand == "check":
-                return _plan_check(args)
-            if args.subcommand in ("save", "show"):
-                result, human = (_plan_save if args.subcommand == "save" else _plan_show)(args)
-                print(json.dumps({"ok": True, **result}) if args.json else human)
-                return 0
-            raise ExplainError(EXIT_USAGE, "explain plan needs 'check', 'save' or 'show'")
-
         if args.command == "hook":
             return _hook()
-
-        if args.command in HANDLERS:
-            result, human = HANDLERS[args.command](args)
-            print(json.dumps({"ok": True, **result}) if args.json else human)
-            return 0
-
-        # All other commands are not implemented yet.
-        raise ExplainError(EXIT_USAGE, f"`explain {args.command}` is not implemented yet")
-
+        result, human = HANDLERS[args.command](args)
+        print(json.dumps({"ok": True, **result}) if args.json else human)
+        return 0
     except ExplainError as exc:
         # CONTRACT section 4: on failure with --json, print JSON to stdout.
         if args.json:

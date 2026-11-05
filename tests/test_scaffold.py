@@ -8,8 +8,8 @@ import pytest
 from explain.cli import main
 
 MODULES = [
-    "errors", "gitops", "harness", "profiles", "signals", "config", "install", "plan", "lock",
-    "state", "scoping", "window", "verdict", "attest", "checks", "mcp_server", "cli",
+    "errors", "gitops", "harness", "profiles", "config", "install", "plan", "lock",
+    "state", "scoping", "window", "verdict", "attest", "cli",
 ]
 
 
@@ -23,6 +23,3 @@ def test_version_json(capsys):
     info = json.loads(capsys.readouterr().out)
     assert info["contract"] == 3
 
-
-def test_unimplemented_command_is_a_usage_error():
-    assert main(["mcp"]) == 2

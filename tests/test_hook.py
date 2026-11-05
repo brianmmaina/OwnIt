@@ -173,3 +173,16 @@ def test_an_idle_reminder_is_not_a_request(monkeypatch, capsys, started):
     asked = {**idle, "notification_type": "permission_prompt", "message": "Claude needs your permission to use Bash"}
     hook(monkeypatch, capsys, asked)
     assert state.coder_waiting(repo, "tags") is not None
+
+
+def test_a_stopped_coder_is_marked_idle_until_it_moves(monkeypatch, capsys, started):
+    work = str(started / state.WORKTREE_DIR)
+    repo = GitRepo(str(started.parents[2]))
+    hook(monkeypatch, capsys, {"hook_event_name": "Stop", "cwd": work})
+    assert state.coder_idle(repo, "tags")
+    hook(monkeypatch, capsys, {"hook_event_name": "UserPromptSubmit", "cwd": work})
+    assert not state.coder_idle(repo, "tags")
+    hook(monkeypatch, capsys, {"hook_event_name": "Stop", "cwd": work})
+    hook(monkeypatch, capsys, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                               "tool_input": {"command": "explain next --json"}, "cwd": work})
+    assert not state.coder_idle(repo, "tags")

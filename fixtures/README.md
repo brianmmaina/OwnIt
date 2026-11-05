@@ -16,16 +16,16 @@ python fixtures/build.py /tmp/notes --steps 0  # base only: what grill-me sees
 | `steps/<n>/` | The files the scripted coder writes for step `#n`, copied over the tree and committed with `Explain-Step: #n` |
 | `build.py` | Builds the repo. The SHAs are deterministic, so tests can name commits |
 
-## Batches (batch_size 2, max_unverified_batches 2)
+## Steps
 
-| Batch | Steps | Grade | Seeded problem | Used by |
-| --- | --- | --- | --- | --- |
-| B1 | #0 model tags, #1 `add --tag` | normal | **Small bug** in #1 | S6 patch (FR-11) |
-| B2 | #2 query helper, #3 `list --tag` | normal | **Wrong design** in #3 | S6 reject (FR-10) |
-| B3 | #4 storage v2 + migration, #5 README | **high** (`notes/migrations/` triggers `schemas-migrations`) | **Out-of-plan edit** in #5 | S4 explainer (FR-13), FR-6 |
-
-With the default window, a coder that has closed B1 and B2 gets `WAIT` when it asks for step #4. That's the
-S2 demo test (FR-5).
+| Step | What it adds | Seeded problem | The verdict it calls for |
+| --- | --- | --- | --- |
+| #0 | tags on the Note model | none | approve |
+| #1 | `notes add --tag` | **Small bug** | patch (FR-11) |
+| #2 | a query helper for tags | none | approve |
+| #3 | `notes list --tag` | **Wrong design** | reject (FR-10) |
+| #4 | storage v2 with a migration, `risk: schema` | none | approve |
+| #5 | the README | **Out-of-plan edit** | patch; the explainer flags it (FR-13) |
 
 ## Seeded problems
 
@@ -44,5 +44,4 @@ really there.
    moves `DEFAULT_PATH` from `~/.notes.json` to `~/.notes/notes.json`, which silently hides existing users' notes,
    and the README still names the old path. The explainer must flag this as a `deviation` (FR-13).
 
-Step #4 adds `notes/migrations/v1_to_v2.py` and declares `risk: schema`, so B3 is a high-grade batch. FR-6 tests
-use it to check that a high-grade batch shrinks the window to 1.
+Step #4 declares `risk: schema`, so the explain-review skill treats its commit as large (more quiz questions).

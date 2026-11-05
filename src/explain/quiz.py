@@ -42,16 +42,10 @@ def put(repo: GitRepo, feature: str, sha: str, result: str, summary: str, asked:
     path = _path(repo, feature, sha)
     with lock.locked(state.shared_dir(repo, feature)):
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(record, fh, indent=2)
-        os.replace(path + ".tmp", path)
+        lock.write_atomic(path, json.dumps(record, indent=2))
     return {"commit": sha, **record}
 
 
 def read(repo: GitRepo, feature: str, sha: str) -> dict | None:
-    try:
-        with open(_path(repo, feature, sha), encoding="utf-8") as fh:
-            data = json.load(fh)
-    except (FileNotFoundError, ValueError):
-        return None
+    data = lock.read_json(_path(repo, feature, sha))
     return data if isinstance(data, dict) and data.get("result") in RESULTS else None

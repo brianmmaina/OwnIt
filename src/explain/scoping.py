@@ -32,7 +32,7 @@ below is the whole format:
 
     ## Resolved
 
-    ### S1 reject #2 def5678 (bmmaina@bu.edu) -> 9ab0cde
+    ### S1 reject #2 def5678 [approach] (bmmaina@bu.edu) -> 9ab0cde
     <note>
 """
 
@@ -53,7 +53,7 @@ RESOLVED = "## Resolved"
 _TITLE = re.compile(r"^# Plan: (.+)$", re.MULTILINE)
 _ENTRY = re.compile(
     r"^### (?P<id>S\d+) (?P<kind>patch|reject|steer)"
-    r"(?: #(?P<step>\d+) (?P<sha>[0-9a-f]+))? \((?P<by>[^)]+)\)"
+    r"(?: #(?P<step>\d+) (?P<sha>[0-9a-f]+))?(?: \[(?P<reason>[a-z-]+)\])? \((?P<by>[^)]+)\)"
     r"(?: -> (?P<resolved_by>[0-9a-f]+))?$"
 )
 
@@ -75,6 +75,7 @@ def _entries(block: str) -> list[dict]:
                 "kind": match["kind"],
                 "step": int(match["step"]) if match["step"] else None,
                 "sha": match["sha"],
+                "reason": match["reason"],
                 "by": match["by"],
                 "resolved_by": match["resolved_by"],
                 "note": [],
@@ -119,6 +120,8 @@ def _heading(entry: dict) -> str:
     line = f"### {entry['id']} {entry['kind']}"
     if entry.get("step") is not None:
         line += f" #{entry['step']} {entry['sha']}"
+    if entry.get("reason"):
+        line += f" [{entry['reason']}]"
     line += f" ({entry['by']})"
     if entry.get("resolved_by"):
         line += f" -> {entry['resolved_by']}"
@@ -150,10 +153,7 @@ def read(shared: str) -> dict:
 
 
 def _write(shared: str, doc: dict) -> None:
-    tmp = path(shared) + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(render(doc))
-    os.replace(tmp, path(shared))
+    lock.write_atomic(path(shared), render(doc))
 
 
 def check_spec(spec_text: str) -> str:
@@ -187,9 +187,10 @@ def _check_note(note: str) -> str:
     return note
 
 
-def add_entry(shared: str, kind: str, note: str, by: str, step: int | None = None, sha: str | None = None) -> str:
+def add_entry(shared: str, kind: str, note: str, by: str, step: int | None = None, sha: str | None = None,
+              reason: str | None = None) -> str:
     """Append an entry to Open and return its id. patch and reject name the
-    step and commit; steer names neither."""
+    step and commit; steer names neither. reason: why (a reject's type)."""
     if kind not in KINDS:
         raise ExplainError(EXIT_USAGE, f"unknown entry kind {kind!r}")
     if (kind == "steer") != (step is None):
@@ -200,7 +201,7 @@ def add_entry(shared: str, kind: str, note: str, by: str, step: int | None = Non
         numbers = [int(e["id"][1:]) for e in doc["open"] + doc["resolved"]]
         entry_id = f"S{max(numbers, default=0) + 1}"
         doc["open"].append({"id": entry_id, "kind": kind, "step": step, "sha": sha[:7] if sha else None,
-                            "by": by, "resolved_by": None, "note": note})
+                            "reason": reason, "by": by, "resolved_by": None, "note": note})
         _write(shared, doc)
     return entry_id
 

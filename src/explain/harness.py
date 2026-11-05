@@ -1,12 +1,11 @@
 """Harness adapters: find the agent session transcript (used for field-study logs)."""
 
-import glob
 import os
 import subprocess
 from typing import Mapping, Protocol
 
 
-# --- salvaged: jerrylin96/git-signoff skills/git-signoff/attest.py lines 258-423 @ c892880 (env override renamed EXPLAIN_TRANSCRIPT_FILE) ---
+# --- salvaged: jerrylin96/git-signoff skills/git-signoff/attest.py lines 258-423 @ c892880 (env override renamed EXPLAIN_TRANSCRIPT_FILE; Antigravity and Codex adapters dropped) ---
 class TranscriptProvider(Protocol):
     """Minimal interface for transcript discovery across AI agent runtimes."""
 
@@ -52,34 +51,6 @@ class GenericFileAdapter:
         return _read_bytes(self.path)
 
 
-class AntigravityAdapter:
-    """Antigravity CLI harness (§3.2)."""
-
-    harness_id = "antigravity-cli"
-
-    def __init__(self, conversation_id: str, home: str | None = None):
-        self.conversation_id = conversation_id
-        self.home = home or os.path.expanduser("~")
-
-    def resolve_conversation_id(self) -> str | None:
-        return self.conversation_id
-
-    def describe_path(self) -> str | None:
-        return os.path.join(
-            self.home,
-            ".gemini",
-            "antigravity-cli",
-            "brain",
-            self.conversation_id,
-            ".system_generated",
-            "logs",
-            "transcript.jsonl",
-        )
-
-    def fetch_transcript_bytes(self) -> bytes | None:
-        return _read_bytes(self.describe_path())
-
-
 class ClaudeCodeAdapter:
     """Claude Code harness (§3.2) with linked-worktree fallback.
 
@@ -119,34 +90,6 @@ class ClaudeCodeAdapter:
         return _read_bytes(self.describe_path())
 
 
-class CodexAdapter:
-    """ChatGPT Codex CLI harness: newest `$CODEX_HOME/sessions/**/rollout-*-<sid>.jsonl`."""
-
-    harness_id = "codex-cli"
-
-    def __init__(self, session_id: str, codex_home: str | None = None, home: str | None = None):
-        self.session_id = session_id
-        base = codex_home or os.path.join(home or os.path.expanduser("~"), ".codex")
-        self.sessions_dir = os.path.join(base, "sessions")
-
-    def resolve_conversation_id(self) -> str | None:
-        return self.session_id
-
-    def describe_path(self) -> str | None:
-        escaped_sid = glob.escape(self.session_id)
-        pattern = os.path.join(glob.escape(self.sessions_dir), "**", f"rollout-*-{escaped_sid}.jsonl")
-        try:
-            matches = glob.glob(pattern, recursive=True)
-            if not matches:
-                return None
-            return max(matches, key=lambda p: (os.path.getmtime(p), p))
-        except OSError:
-            return None
-
-    def fetch_transcript_bytes(self) -> bytes | None:
-        return _read_bytes(self.describe_path())
-
-
 def resolve_adapter(
     env: Mapping[str, str] | None = None,
     cwd: str | None = None,
@@ -154,23 +97,16 @@ def resolve_adapter(
 ) -> TranscriptProvider | None:
     """Resolve the active harness adapter, or None when no harness is detected.
 
-    Resolution order: EXPLAIN_TRANSCRIPT_FILE → ANTIGRAVITY_CONVERSATION_ID →
-    CLAUDE_CODE_SESSION_ID → CODEX_SESSION_ID (gsa-core §3.2; the matrix is
-    informative and adapter-owned).
+    Resolution order: EXPLAIN_TRANSCRIPT_FILE → CLAUDE_CODE_SESSION_ID (gsa-core §3.2). Explain runs its agents in
+    Claude Code only; git-signoff's Antigravity and Codex adapters were dropped.
     """
     env = os.environ if env is None else env
     override = env.get("EXPLAIN_TRANSCRIPT_FILE", "").strip()
-    ag_cid = env.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
     cc_cid = env.get("CLAUDE_CODE_SESSION_ID", "").strip()
-    codex_sid = env.get("CODEX_SESSION_ID", "").strip()
 
     if override:
-        return GenericFileAdapter(override, conversation_id=ag_cid or cc_cid or codex_sid or None)
-    if ag_cid:
-        return AntigravityAdapter(ag_cid, home=home)
+        return GenericFileAdapter(override, conversation_id=cc_cid or None)
     if cc_cid:
         return ClaudeCodeAdapter(cc_cid, cwd=cwd, home=home)
-    if codex_sid:
-        return CodexAdapter(codex_sid, codex_home=env.get("CODEX_HOME", "").strip() or None, home=home)
     return None
 # --- end salvaged skills/git-signoff/attest.py 258-423 ---

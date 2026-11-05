@@ -8,6 +8,8 @@ renaming, removing or changing the meaning of one is. The extension refuses to r
 v2 replaces the ledger with refs and a shared dir, and batches with single commits. The design behind it is
 `docs/FLOW.md`. In MVP1 both agents use the CLI (section 4) from Bash; the MCP tools (section 3) come later.
 
+Config keys (`.explain/config.json`, `explain config --set`): `integration_branch`, `max_unverified`, `require_quiz`, `test_command`, `test_timeout`.
+
 v3 adds what the panel draws: `status` reports the whole history, rejected commits, `done` and the interview;
 `explain show` reports one commit's impact; `explain interview` records the signoff summary, and `attest` reads it
 when `--summary` is left out. Explanations end with `## What could break` and `## Notes`.
@@ -55,16 +57,17 @@ Optional free text before the first step is ignored by the parser.
 | `depends-on` | no | comma-separated `#n` | `depends_on: list[int]` |
 | `risk` | no | one of the risk values below | `risk: str \| None` |
 
-**Risk values** are a declared hint for the commit grade (FR-6). The grade itself comes from `signals.grade()`.
-A declared risk can only raise the grade, never lower it.
+**Risk values** flag a step that deserves a closer look. The core only checks the value and passes it on
+(`plan check`, `plan show`, `next`); the panel tags the step with it, and the explain-review skill sizes a commit
+whose step has a `risk` as large (more quiz questions).
 
-| `risk` | Matches `signals.py` Tier-2 trigger |
+| `risk` | For a step that touches |
 | --- | --- |
-| `auth` | `security-auth` |
-| `schema` | `schemas-migrations` |
-| `public-api` | `public-api-contracts` |
-| `science` | `scientific-computation` |
-| `blast-radius` | `executable-blast-radius` |
+| `auth` | authentication, authorization, permissions, secrets or cryptography |
+| `schema` | database schemas, migrations or a storage format |
+| `public-api` | a public API or an exported interface contract |
+| `science` | scientific computation, numerical methods or physical constants |
+| `blast-radius` | more than 5 files or 200 lines of executable code |
 
 **Validation errors** (`ExplainError(EXIT_USAGE)`, exit 2). The message names the step and the problem:
 
@@ -103,8 +106,13 @@ seen                 hash of scoping.md the coder last read
 interview.md         the explainer's signoff summary, from `explain interview`
 coder.json           {"message", "t", "tool", "command"} while the coder waits on the engineer (`explain hook`)
 coder-last.json      the coder's latest tool call (`explain hook`), named in coder.json
+rejected/index.json  reject entry → the shas it dropped (each kept by refs/explain/rejected/<f>/<sha>)
+tests/<sha>.json     `explain test` at that commit: {ran, passed, exit_code, command, tail, seconds, t}; ran false: could not run
 work/                worktree for A
 ```
+
+**Per repository.** `<git-common-dir>/explain/engineer.md`: what the explain agent learned about the engineer,
+across features, one line each, newest last, at most 60: `- <solid|shaky|misconception> (<feature>, <date>): <text>`.
 
 **scoping.md.**
 
@@ -129,7 +137,7 @@ work/                worktree for A
 
 ## Resolved
 
-### S1 reject #2 def5678 (bmmaina@bu.edu) -> 9ab0cde
+### S1 reject #2 def5678 [approach] (bmmaina@bu.edu) -> 9ab0cde
 <note>
 ```
 
@@ -233,6 +241,7 @@ The process exits with that `code`.
 | `explain --version --json` | `{"version": "0.0.1", "contract": 3}` (no `ok`) |
 | `explain plan check [path] --json` | `{"ok": true, "plan_rev": "sha256:…", "steps": [{"number": 0, "title": "…", "intent": "…", "touches": [], "acceptance": "", "depends_on": [], "risk": null}]}` |
 | `explain init [--commit] --json` | `{"ok": true, "written": ["…"], "committed": "<sha>" \| null}`. `--commit` commits the config, settings and skills. `.explain/config.json` if missing, the PreToolUse hook and the coder's allow list (`install.ALLOW`) merged into `.claude/settings.json`, the skills in `.claude/skills/` |
+| `explain config [--set KEY=VALUE]… --json` | engineer (the settings page). `--set` writes `.explain/config.json` first (keys above). `{"ok": true, "initialized": true, "settings": {"integration_branch": "…" \| null, "max_unverified": 2, "require_quiz": true, "test_command": "…" \| null, "test_timeout": 300}, "target": {"name": "main" \| null, "source": "origin/HEAD"}, "branches": ["…"]}`. `initialized`: the config exists and `.claude/settings.json` has the hook; `branches`: local branches other than Explain's |
 | `explain discard <f> --json` | engineer. Removes B, A, A's worktree and the shared dir: `{"feature", "removed": ["…"]}` |
 | `explain allow <rule> --json` | engineer. Adds a permission rule (e.g. `Bash(pytest:*)`) to `.claude/settings.local.json` in A's worktree, ignored through `info/exclude`: `{"rule", "settings"}` |
 | `explain start <f> --json` | `{"ok": true, "feature": "tags", "target": "main", "refs": {"b": "<sha>", "a": "<sha>"}, "shared": "…", "worktree": "…"}`. Refused while `.claude/` has uncommitted changes |
@@ -242,15 +251,18 @@ The process exits with that `code`.
 | `explain plan save --json` | grill-me; the draft plan on stdin, validated, into `plan.md`: `{"path", "plan_rev", "steps": 3}`. Refused once seeded |
 | `explain plan show --json` | `{"ok": true, "feature", "plan": {"title", "plan_rev", "steps": [<step>]} \| null, "spec": true, "error": "…" \| null}`: the draft the panel asks the engineer to approve |
 | `explain seed [--plan <file>] [--spec <file>] --json` *(Davide)* | engineer: Gate 2. `{"ok": true, "scoping": "…", "plan_rev": "sha256:…", "spec": true}`; calls `scoping.seed(shared, plan_text, spec_text)` with `spec.md` unless `--spec` is given |
-| `explain status --json` | `{"ok": true, "feature": "tags", "target": "main", "refs": {"b", "a"}, "pending": [<row>], "history": [<row> + "on_b"], "open": [<entry>], "rejected": [<entry>], "done": false, "interview": {"assessment", "b", "t", "summary", "current"} \| null, "coder": {"message", "t", "tool", "command"} \| null, "progress": {"total", "on_b", "working_on": {"kind": "fix", "entry"} \| {"kind": "waiting"} \| {"kind": "step", "number", "title"} \| null}, "window": {"unreviewed": 1, "max": 2}}`. A row is `{"commit", "step", "resolves", "subject", "explained", "verdict"}`; `pending` is `B..A`, `history` is `base..A`; `rejected` lists every reject entry, open or resolved; `done` means every plan step is committed, B = A and no patch or reject is open |
-| `explain show <sha> --json` | `{"ok": true, "commit", "parent", "subject", "step", "resolves", "title", "explanation", "notes": [{"file", "line", "text"}], "verdict", "files": [{"path", "status": "added\|modified\|deleted", "added", "removed"}], "symbols": [{"name", "kind", "file", "line", "end", "change": "new\|edited"}], "used_by": [{"symbol", "file", "line", "text"}], "tests": {"changed", "covering"}, "plan": {"depends_on", "needed_by", "touches", "outside_touches"}}`. Symbols come from Python's `ast`; `used_by` is `git grep -w` in the commit's tree |
+| `explain status --json` | `{"ok": true, "feature": "tags", "target": "main", "refs": {"b", "a"}, "pending": [<row>], "history": [<row> + "on_b"], "open": [<entry>], "rejected": [<entry>], "done": false, "interview": {"assessment", "b", "t", "summary", "current"} \| null, "coder": {"message", "t", "tool", "command"} \| null, "progress": {"total", "on_b", "working_on": {"kind": "fix", "entry"} \| {"kind": "waiting"} \| {"kind": "step", "number", "title"} \| null}, "window": {"unreviewed": 1, "ahead": 2, "max": 2}}`. A row is `{"commit", "step", "resolves", "subject", "explained", "verdict", "quiz", "tests_run"}`; `window.unreviewed` counts B..A commits with no verdict (what holds the coder back), `window.ahead` all of B..A; `progress.working_on` may be `{"kind": "paused", "entry"}` (a redo awaits review) and `progress.skipped` lists steps with no commit while later ones landed; `rejected` entries add `subject` and `dropped` [{commit, step, subject}]; `resolved` lists resolved entries; entries carry `reason` (a reject's type); `pending` is `B..A`, `history` is `base..A`; `rejected` lists every reject entry, open or resolved; `done` means every plan step is committed, B = A and no patch or reject is open |
+| `explain show <sha> --json` | `{"ok": true, "commit", "parent", "subject", "step", "resolves", "title", "explanation", "notes": [{"file", "line", "text"}], "verdict", "files": [{"path", "status": "added\|modified\|deleted", "added", "removed"}], "symbols": [{"name", "kind", "file", "line", "end", "change": "new\|edited"}], "used_by": [{"symbol", "file", "line", "text"}], "tests": {"changed", "covering"}, "plan": {"depends_on", "needed_by", "touches", "outside_touches"}, "replaces": {"commit", "reason", "note"} \| null, "tests_run": <tests record> \| null, "acceptance": {"verdict": "met\|not met\|unclear", "text"} \| null}`. Symbols come from Python's `ast`; `used_by` is `git grep -w` in the commit's tree |
 | `explain next [--wait <s>] --json` | coder. `{"action": "fix", "entry": <entry>, "steers": [<entry>]}`, `{"action": "go", "step": {"number", "title", "intent", "touches", "acceptance", "depends_on", "risk"}, "steers": […]}`, `{"action": "waiting", "reason": "…"}` (after waiting up to `--wait`, default 60 s), `{"action": "done"}` |
 | `explain commit <step> -m <msg> [--resolves S<n>] --json` | coder. Commits A's worktree with the trailers: `{"step": 4, "commit": "<sha>", "resolves": null}`. A new step is refused (`EXIT_STALE`) while the window is full; a fix never is |
 | `explain explanation <sha> --json` | explain agent; text on stdin. `{"commit": "<sha>"}` |
-| `explain interview --assessment pass\|fail --summary <text> --json` | explain agent. Writes `interview.md`: `{"assessment", "b", "t", "summary"}`. The interview is `current` while B stays at `b` |
-| `explain verdict <sha> approve\|patch\|reject [--note <text>] --json` | engineer. `{"commit": "<sha>", "action": "patch", "entry": "S3" \| null, "b": "<sha>"}`. Only the next commit in `B..A` (`EXIT_STALE` otherwise); patch and reject need `--note` |
+| `explain test <sha> --json` | explain agent. Runs `test_command` (config), else one guessed from the commit (`npm`/`pnpm`/`yarn test`, `go test ./...`, `cargo test`, pytest with the project's `.venv` Python), in a scratch worktree at the commit with the checkout's `node_modules` linked in, timeout `test_timeout`: `{"commit", "ran", "passed", "exit_code", "command", "tail", "seconds", "t"}`. `ran` is false when nothing could run (no command, a missing tool or package); `passed` is then false too |
+| `explain quiz <sha> --result pass\|fail --summary <text> [--asked <n>] [--missed <n>] --json` | explain agent, after the approval quiz. Writes `quiz/<sha>.json` in the shared dir: `{"commit", "result", "t", "asked", "missed", "summary"}`. Only for a commit in `B..A`; `missed` ≤ `asked` |
+| `explain engineer [--kind solid\|shaky\|misconception --text "<line>"] --json` | explain agent. Without `--kind`: `{"entries": [{"kind", "feature", "date", "text"}]}`; with it, appends one note and returns it |
+| `explain interview --assessment pass\|fail --summary <text> [--tradeoff <t>]… [--risk <r>]… --json` | explain agent. Writes `interview.md`: `{"assessment", "b", "t", "summary"}`. The interview is `current` while B stays at `b` |
+| `explain verdict <sha> approve\|patch\|reject [--note <text>] [--reason <type>] [--force] --json` | engineer. Reject needs `--reason` (misread-plan, approach, bug, scope, quality, other). Approve needs a passed quiz for the commit when `require_quiz` (default true); `--force` overrides. `{"commit": "<sha>", "action": "patch", "entry": "S3" \| null, "b": "<sha>"}`. Only the next commit in `B..A` (`EXIT_STALE` otherwise); patch and reject need `--note` |
 | `explain steer <text> --json` | engineer. `{"entry": "S4"}` |
-| `explain attest --interview passed\|failed [--summary <text>] [--no-push] --json` | engineer. Without `--summary`, uses `interview.md` (`EXIT_USAGE` if none, `EXIT_STALE` if not current). `{"commit": "<sha>", "note": true, "pushed": true, "pr": "<url>" \| null, "compare": "<url>" \| null, "body": "…", "messages": […]}`. Refused unless `B..A` is empty and no patch/reject is open; `failed` is refused. Pushes B and `refs/notes/explain` when `origin` exists, then runs `gh pr create` when `gh` is installed |
+| `explain attest --interview passed\|failed [--summary <text>] [--conversation <session>] [--no-transcript-ok] [--no-push] --json` | engineer. Writes a GSA v1.0 attestation (FLOW.md card 10): `[SIGNOFF <short>]` subject, `Signoff-*` then `Explain-*` trailers, mirrored to `refs/notes/signoff` on the reviewed commit and tree. The transcript comes from `--conversation` (the explainer's session) or the environment; without one, `--no-transcript-ok` is required. Without `--summary`, uses `interview.md` (`EXIT_USAGE` if none, `EXIT_STALE` if not current). `{"commit": "<sha>", "note": true, "pushed": true, "pr": "<url>" \| null, "compare": "<url>" \| null, "body": "…", "messages": […]}`. Refused unless `B..A` is empty and no patch/reject is open; `failed` is refused. Pushes B and `refs/notes/explain` when `origin` exists, then runs `gh pr create` when `gh` is installed |
 | `explain hook` | Claude Code hooks. Notification in the coder's worktree writes `coder.json`; PostToolUse, UserPromptSubmit and Stop remove it. As the `PreToolUse` hook it reads the hook JSON on stdin; prints a deny decision or nothing. Denies `explain verdict` / `attest` / `discard` / `allow` / `seed` / `profile --set` from agents, and the coder's first call after `scoping.md` changed (`explain next` passes) |
 
 `plan check` defaults to `plan.md` in the repository root and writes nothing.

@@ -13,8 +13,10 @@ BRANCH_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 
 DEFAULTS = {
     "max_unverified": 2,  # N: commits the coder may be ahead of B (approved)
-    "high_grade_window": 1,  # deferred past MVP1
     "integration_branch": None,  # the target branch; None means origin/HEAD
+    "require_quiz": True,  # approve needs a passed quiz for that commit (explain verdict --force overrides)
+    "test_command": None,  # what `explain test` runs at a commit; None: guessed (testing.command_for)
+    "test_timeout": 300,  # seconds
 }
 
 
@@ -60,7 +62,7 @@ def integration_branch(repo: GitRepo, config: Mapping[str, object]) -> tuple[str
 # --- end salvaged skills/git-signoff/attest.py 777-806 ---
 
 
-SETTABLE = {"integration_branch": "target branch the PR goes to", "max_unverified": "commits the coder may be ahead (1-10)"}
+SETTABLE = ("integration_branch", "max_unverified", "require_quiz", "test_command", "test_timeout")
 
 
 def write(root: str, changes: Mapping[str, str]) -> dict:
@@ -70,7 +72,20 @@ def write(root: str, changes: Mapping[str, str]) -> dict:
     for key, value in changes.items():
         if key not in SETTABLE:
             raise ExplainError(EXIT_USAGE, f"unknown setting {key!r}; settable: {', '.join(SETTABLE)}")
-        if key == "max_unverified":
+        if key == "require_quiz":
+            if value.lower() not in ("true", "false"):
+                raise ExplainError(EXIT_USAGE, f"require_quiz must be true or false, got {value!r}")
+            data[key] = value.lower() == "true"
+        elif key == "test_command":
+            if value:
+                data[key] = value
+            else:
+                data.pop(key, None)
+        elif key == "test_timeout":
+            if not value.isdigit() or not 10 <= int(value) <= 3600:
+                raise ExplainError(EXIT_USAGE, "test_timeout must be a number of seconds between 10 and 3600")
+            data[key] = int(value)
+        elif key == "max_unverified":
             try:
                 number = int(value)
             except ValueError:

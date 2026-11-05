@@ -149,7 +149,8 @@ def parse(text: str) -> list[Step]:
 
 
 def revision(text: str) -> str:
-    """sha256 of the plan text: the plan_rev recorded on every batch.
+    """sha256 of the plan text: the plan_rev that `plan check`, `plan save` and `seed` report and the
+    attestation records in Explain-Plan.
 
     Line endings are normalized to LF first, so a checkout with CRLF endings
     (Windows, core.autocrlf) has the same revision as one with LF.
