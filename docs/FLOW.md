@@ -92,10 +92,16 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
   - On a full window, `explain next` waits (up to a minute, then says "waiting"), so the coder is never idle (see
     "Waking the agents").
   - A fix commit is allowed even when the window is full; otherwise the coder and B wait on each other.
+  - **The lead counts only commits with no verdict yet** (Brian, after #7). A patched commit stops counting: its fix
+    is on the way, and counting it would stall the coder behind the engineer's own patch. Status reports both
+    `window.unreviewed` (what counts) and `window.ahead` (all of B..A).
+  - **After a reject the coder pauses:** it redoes the step (`fix`), then waits until the redo is approved before any
+    new step. Nothing is built on work the engineer said went wrong. `explain commit` refuses a new step meanwhile.
+  - The panel shows the lead ("Coder 2 ahead of B · 1 of 2 unreviewed") and dims A's lane at the limit or while
+    paused; steps skipped while later ones landed are flagged.
 - **Code:** `coder.py` (`next_action`, `commit`), `window.py`, `config.py` (N = `max_unverified`),
   `skills/explain-code`. MCP tools come after MVP1.
-- **Open:** keep `high_grade_window` (window of 1 after a high-risk commit)? When the window is full, always stop,
-  or allow an independent step?
+- **Open:** when the window is full, always stop, or allow an independent step?
 
 ## 5. Commit to branch B
 
@@ -110,15 +116,14 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
 - **Does:** checks the commit against its plan step and explains it, overview first, then detail with cited lines.
   Flags deviations (e.g. a file outside the step's `touches`). Answers the engineer's questions in its session.
   Never grades or passes a commit; only the engineer decides.
-- **Input:** the commit diff, its plan step (from the trailer), check results.
+- **Input:** the commit diff, its plan step (from the trailer), `explain show` (impact) and `explain test`.
 - **Output:** an explanation per commit sha in the shared dir. At Attest it goes into the git note on the
   attestation commit, so it travels with B.
 - **Who:** explain agent, a real Claude Code session (decided). It finds unexplained commits with
   `explain status` and stores each explanation with `explain explanation <sha>` (text on stdin).
-- **Per commit:** signals (grade, triggers) → checks (lint, affected tests) → explanation.
-- **Decided:** checks finish before the explanation starts. High-grade commits use `escalation_model`.
-- **Code:** `signals.py` (built, keep), `checks.py` (stub), `skills/explain-review` (TODO, the salvaged
-  git-signoff explanation rules are a good base). `explainer.py` mostly goes: the agent replaces the single API call.
+- **Per commit:** `explain test` at the commit (scratch worktree) → explanation with `## Acceptance`, `## What could
+  break` and `## Notes` (pinned to diff lines).
+- **Code:** `impact.py`, `testing.py`, `skills/explain-review`.
 
 ## 7. Review (ask + decide)
 
@@ -138,8 +143,7 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
 - **Decided:** reviews are strictly in order. Only approvals count.
 - **Kept from today:** the coder cannot approve its own work (no verdict MCP tool; the `PreToolUse` hook blocks
   `explain verdict`). A verdict names the exact commit it reviewed.
-- **Code:** `verdict.py` (built; rebind from batch + fingerprint to commit sha), `vscode/` (stub with the command
-  names).
+- **Code:** `verdict.py`, `quiz.py`, the Review view in `vscode/`.
 
 ## 8. Reject
 
@@ -149,6 +153,15 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
   and redoes step #k with `--resolves`.
 - **Why it is safe:** reviews are in order, so everything after #k is unreviewed. No approved work is lost and no
   revert is needed. The most a reject can throw away is N commits.
+- **Why, captured** (Brian, after #7): a reject needs a reason type (`misread-plan`, `approach`, `bug`, `scope`,
+  `quality`, `other`) as well as the note; it is written into the entry heading (`### S2 reject #3 abc1234
+  [approach] (by)`), shown on the graph, given to the coder (its redo starts `Redo #3 (rejected: approach)`) and
+  counted in the attestation ("2 rejected (approach, bug)"). "Help me say why" has the explainer draft the note
+  and suggest the type from the conversation.
+- **The rejected work is kept**, not deleted: `rejected/index.json` maps the entry to what it dropped, and
+  `refs/explain/rejected/<f>/<sha>` keeps
+  the commit reachable. The redo's `explain show` names what it `replaces`, Review offers "compare with the rejected
+  version", and its walkthrough opens with what changed since the reject. `explain discard` removes those refs.
 
 ## 9. Attest (gitsignoff)
 
@@ -178,13 +191,10 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
      we commit with signoff" without adding files to the PR.
   3. **Push** B and the notes. `push_notes` merges remote notes first (`cat_sort_uniq`).
 - **Practice mode:** the same interview; no commit, no note.
-- **Failure:** if the note fails after the commit is written, roll the commit back and say exactly what did and
-  did not get undone (the salvaged rollback already refuses to claim a state that is not true).
-- **Afterwards:** delete A and its worktree; the shared dir can go, since the note holds the record.
-- **Code:** `gitops.py` already has the salvaged notes helpers, notes push and rollback (built). To write: the
-  commit itself (git-signoff's `commit-tree` + `--force-with-lease` pattern is pointed at in `gitops.py`) and
-  `explain attest`. `gitops.py`'s branch prefixes (`explain/work/`, `explain/verified/`, `refs/explain/rejected/`)
-  change to the new names.
+- **Failure:** if the note fails after the commit is written, B is moved back to where it was; a push or PR that
+  fails is reported, not undone.
+- **Afterwards:** `explain discard <f>` removes A, its worktree and the shared dir; the note holds the record.
+- **Code:** `attest.py`, `gsa.py`, `gitops.push_notes`.
 - **Open:**
   - Who decides the interview passed: the explain agent, or the engineer confirming the agent's assessment?
   - A failed recorded interview: retake right away, or go back to review first?
@@ -194,59 +204,35 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
 
 ## 10. PR with human review stamp
 
-To map. What the stamp is, and who opens the PR. The PR targets the configured target branch.
+- **Does:** `explain attest` writes the stamp commit on B (B's tree, parent B), its notes, pushes B and the notes,
+  and opens the PR to the target branch (`gh pr create`, else a compare link). The PR body carries the tally.
+- **The stamp is a git-signoff attestation** (GSA v1.0, git-signoff `specs/gsa-core.md` §2): subject
+  `[SIGNOFF <short>]: human comprehension and risk attestation`, the interview summary as one paragraph, then the
+  `Signoff-*` trailers (`Spec-Version 1.0`, `Status`, `Timestamp`, `Base-SHA` = merge-base with the target,
+  `Reviewed-Commit-SHA` / `Reviewed-Tree-SHA` = B's tip before the stamp, `Harness-ID`, `Conversation-ID` = the
+  explainer's session, `Transcript-Digest` / `-Bytes` = sha256 of that session's transcript, one `Tradeoff` /
+  `Risk` per item the engineer acknowledged in the interview or `none`, `Verified-By`, `Agent`), then Explain's own
+  `Explain-*` trailers. The payload is mirrored to `refs/notes/signoff` on the reviewed commit and its tree, and
+  pushed with the `cat_sort_uniq` merge; Explain's full record stays in `refs/notes/explain` on the stamp.
+- **Why:** Jerry's verifier and CI then accept a feature reviewed with Explain as a signoff, with no second
+  format. Checked: `verify_signoff.py --target explain/tags` prints `PASS: … is a valid attestation of its parent`.
+- **No transcript:** the status becomes `VERIFIED_BY_HUMAN_NO_TRANSCRIPT_DIGEST`, which the engineer must accept
+  explicitly (`--no-transcript-ok`; the panel asks).
+- **For Jerry:** is mirroring GSA the right call, or should Explain hand the last step to git-signoff's `attest.py`?
+  Is `interview=standard/<profile>` in `Signoff-Agent` right for Explain's interview?
 
 ---
 
-## scoping.md
+## scoping.md and the shared dir
 
-- **One writer: the core.** It writes `scoping.md` when the gate is approved (`explain seed`) and when the panel
-  records a patch, reject or steer (`explain verdict`, `explain steer`). Agents only read it.
-- **Entries have ids** (`S1`, `S2`, ...). A fix or redo commit names the entry it addresses with a trailer:
-
-  ```
-  Explain-Step: #3
-  Explain-Resolves: S3
-  ```
-
-  When that commit is approved, the core moves the entry to Resolved. An open entry with no resolving commit is
-  still waiting.
-- **Coder's rule:** handle every open patch and reject before the next plan step. A steer applies from then on and
-  needs no commit of its own.
-
-```markdown
-# Scoping: Tags for notes
-
-## Plan
-(copied verbatim from the approved plan.md)
-
-## Open
-### S3 patch #3 abc1234 (bmmaina@bu.edu)
-Rename parse_tags to split_tags; it doesn't parse.
-
-### S4 steer (bmmaina@bu.edu)
-Reuse the existing parser in plan.py instead of a new one.
-
-## Resolved
-### S1 reject #2 def5678, redone as 9ab0cde
-### S2 patch #1 1a2b3c4, fixed by 77aa001
-```
-
-## Shared dir
-
-```
-<git-common-dir>/explain/<feature>/
-  plan.md              written by grill-me, approved at the gate
-  scoping.md           see above
-  commits/<sha>.md     explanation and verdict per commit; shipped at Attest
-  seen                 hash of scoping.md the coder last saw
-  work/                worktree for branch A
-```
+Formats are in [CONTRACT.md](CONTRACT.md) §2. **One writer: the core.** It writes `scoping.md` when the plan is
+approved (`explain seed`) and when the panel records a patch, reject or steer (`explain verdict`, `explain steer`);
+agents only read it. A fix or redo commit names the entry it answers with an `Explain-Resolves: S3` trailer.
 
 ## Hosting the agents: latch onto the harness
 
 Explain does not run a model. Both agents are ordinary sessions of the engineer's own agent tool (Claude Code
-first; `harness.py` already has Codex and Gemini adapters), under the engineer's own login and subscription. No API
+only, for now), under the engineer's own login and subscription. No API
 key. Explain adds only what the harness already supports: skills and a hook. In MVP1 the agents call the CLI from
 Bash; an MCP server (`explain mcp`) can come later.
 
@@ -292,30 +278,29 @@ unexplained and the agent is idle, sends it "New commits to explain."; when `don
 - **Once per feature, the panel's Start button:**
   1. `explain start <feature>`: resolve the target branch; create B and A at its tip; add the A
      worktree; create the shared dir.
-  2. Planning: grill-me in the main checkout (Davide's half), or an existing plan.md.
-  3. On gate approval, `explain seed <feature>` writes `scoping.md`; the extension opens the coder's terminal on
-     the right (`claude --permission-mode acceptEdits "/explain-code <f>"` in the A worktree) and starts the
+  2. Planning: grill-me in the Explainer chat (Davide's half); a plan.md file only from the command palette.
+  3. On gate approval, `explain seed <feature>` writes `scoping.md`; the extension opens the coder's terminal in
+     the bottom panel (`claude --permission-mode acceptEdits "/explain-code <f>"` in the A worktree) and starts the
      explain agent in the background (`/explain-review <f>`).
 
   Opening a terminal is only a convenience: the engineer can run the same commands by hand, in any harness.
 
+## How the panel shows verdicts (for Davide and Jerry to agree)
+
+- **Commits graph:** B is the green line, A branches off it. Dots: green = on B (approved), blue ring = next to
+  review, amber = patched, hollow = awaiting; a rejected commit slides out red and leaves a dashed red ghost on A's
+  lane ("redo pending", with its reason) until the redo arrives, which is labelled "replaced <sha> (<reason>)".
+  Rows show "fixes S1", "approved" (waiting behind a patch) and "explaining…".
+- **Header:** steps on B out of the plan (bar), what the coder is doing, the lead, skipped steps.
+- **Open entries:** each patch or reject with its state (coder fixing, fix ready to review, fix patched again, fix
+  approved), steers as standing instructions.
+- **Review:** "Commit N of M", the "You asked" box on a fix, tests and acceptance chips, files with read ticks.
+- **Timeline** (Review): every verdict in order (approved, patched → fixed, rejected with reason → redone, steers,
+  the interview); the same list, as text, is in the attestation note ("What happened, in order").
+
 ## Across the flow
 
 - **Failure cases:** coder crashes mid-window, engineer away for a day, a fix that gets patched again.
-
-## CONTRACT v2 outline
-
-Breaking, so `CONTRACT_VERSION` goes to 2. Commands that act on a feature take `--feature <name>`, defaulting to the
-current branch when it is an explain branch.
-
-- **§1 plan.md:** unchanged.
-- **§2 Ledger → State:** the two branches and their names; the shared dir layout; the `scoping.md` format; the
-  `Explain-Step` and `Explain-Resolves` trailers; the `commits/<sha>.md` format. Ref moves use
-  `git update-ref <ref> <new> <old>`, so a concurrent move fails as `EXIT_STALE`.
-- **§3 MCP tools:** later. The intended shape is kept in the contract; MVP1 agents use the CLI.
-- **§4 CLI (MVP1, built):** `init`, `start`, `status`, `next`, `commit`, `explanation`, `verdict`, `steer`,
-  `attest`, `hook`; `seed` is Davide's. Removed: `plan rev`, `ask`.
-  - Exit codes: `EXIT_STALE` loses "ledger lock timeout"; `EXIT_GIT` loses "ledger corrupt".
 
 ## Feedback log
 
@@ -341,6 +326,12 @@ current branch when it is an explain branch.
 - **The explanation comes from the chat** (Brian). When a commit comes up (or is clicked), the panel posts the
   explainer's stored explanation into the chat as its message, then the explainer follows up with where to look
   and a check question. Review keeps only the title, buttons, files and impact.
+- **Brian's fixes after #7.** Explainer: runs the tests at each commit (`explain test`, a scratch worktree),
+  checks the acceptance line (`## Acceptance` → a chip), flags plan drift, answers "Where are we?" and "Show me how
+  it runs", answers a right-click on a diff line, and draws small mermaid diagrams in the chat. Personal settings:
+  profile (student / domain scientist / software engineer / custom), detail, familiarity, about me, walkthrough on
+  or off, passed as an "About the engineer" system-prompt block. Approve needs a passed quiz in the core too
+  (`require_quiz`, `--force`); a quiz in progress survives a reload and pauses the explainer's other messages.
 - **Layout, third pass** (Brian). Coder terminal in the bottom panel; Explainer chat as the right editor column;
   diff in the middle; the Explain sidebar is widened once so Review has room.
 
@@ -355,39 +346,10 @@ current branch when it is an explain branch.
   multiple choice aimed at the engineer's blind spots (the spec, their feedback, the codebase), an open question
   after every miss until it is understood; the explainer records the result (`explain quiz`) and the panel records
   the approval only on a pass. Colors and rules live in `vscode/media/theme.css` and `docs/THEME.md`.
-
-## Code impact
-
-What MVP1 does to each part of the repo. Deferred items stay as they are until after MVP1.
-
-| Module | Verdict | What happens |
-| --- | --- | --- |
-| `errors.py` | keep | Exit-code meanings lose the ledger cases |
-| `harness.py` | keep | Unchanged; used by field-study logs |
-| `profiles.py` | keep | Unchanged; grill-me reads it |
-| `plan.py` | keep | `parse` unchanged; `revision` feeds the `Explain-Plan` trailer |
-| `signals.py` | keep | Unused in MVP1; grading and `high_grade_window` come later |
-| `checks.py` | keep (stub) | Deferred; explanations say "no checks ran" |
-| `config.py` | change | Drop `batch_size`; `max_unverified_batches` becomes `max_unverified`; model keys unused (the harness picks the model) |
-| `gitops.py` | change | Keep `GitRepo`, notes helpers, rollback, `push_notes`; old prefixes and `promote`/`reset_to_verified` give way to `state.py` |
-| `window.py` | change | Count commits in B..A instead of unverified batches |
-| `verdict.py` | change | Bind to a commit sha; approve / patch / reject; writes the verdict and the `scoping.md` entry; moves or resets refs |
-| `mcp_server.py` | later | Stub; MVP1 agents use the CLI |
-| `commits.py` | new | `commits/<sha>.md` (explanation, verdict line), trailers, `status` |
-| `coder.py` | new | `explain next` / `explain commit` |
-| `hook.py` | new | The PreToolUse hook |
-| `cli.py` | change | Add `start`, `seed`, `attest`, `hook`; `verdict` on a sha; drop `plan rev`, `ask`; contract 2 |
-| `install.py` | change | `run_init` writes config, the `PreToolUse` hook (`explain hook`), skills |
-| `state.py` | new | Feature names, ref names, shared dir paths, compare-and-swap ref moves, `start` |
-| `scoping.py` | new | Seed, add entry, resolve entry, read open entries; trailer parsing |
-| `attest.py` | new | Attestation commit (empty tree, trailers) and note |
-| `lock.py` | new | The ledger's cross-platform O_EXCL lock, moved out, guarding the shared dir |
-| `ledger.py` | delete | Replaced by the refs and the shared dir (its lock lives on in `lock.py`) |
-| `snapshot.py` | delete | The commit sha is the fingerprint |
-| `explainer.py` | delete | The explain agent is the engineer's own session |
-| `skills/*` | change | grill-me writes `plan.md` to the shared dir; `explain-code` and `explain-review` written for this flow |
-| `vscode/` | change | Sidebar views (Commits graph, Review, Explainer chat), diff with note threads, coder terminal on the right, background explain agent |
-| `tests/` | change | Drop `test_ledger.py`; rewrite `test_verdict.py`; update `test_scaffold.py` module list and contract version |
-
-The `explain hook` command is the `PreToolUse` hook: it reads the hook JSON on stdin and denies the call when
-`scoping.md` changed since `seen`, or when the command runs `explain verdict` or `explain attest`.
+- **A chat that teaches; alpha** (Brian, after looking at learnharness). Replies stream as they are written. The
+  explainer draws cards: `choices` buttons, a `trace` for "Show me how it runs", `tested` / `risk` callouts, a
+  `predict` guess before the walkthrough and a `check` question hidden until every file is read. Quiz answers carry
+  confidence (guess / fairly sure / sure), an optional why, or "I don't know"; wrong-and-sure is treated as a
+  misconception. What the quizzes show is kept per repository (`explain engineer`). Plain tone: no praise, wrong is
+  named plainly. For alpha: a setup checklist on first run (Python, git, Claude Code and its sign-in, each with a
+  button), Report a Problem, the chat column locked in place, and the tester guide in `vscode/README.md`.

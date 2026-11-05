@@ -52,6 +52,9 @@ Repeat until `explain next` says `done`:
 4. Commit through Explain, never with `git commit`:
    - a plan step: `explain commit <n> -m "<what and why>" --json`
    - a fix or redo: `explain commit <entry.step> -m "<what and why>" --resolves <entry.id> --json`
+   - a redo after a reject starts its message with `Redo #<step> (rejected: <entry.reason>): `
+     and the redo addresses that reason first. Until the redo is approved,
+     `explain next` answers `waiting`: no new step is built on a rejected one.
 
    Explain adds the `Explain-Step` / `Explain-Resolves` trailers and refuses a
    new step while the window is full.
