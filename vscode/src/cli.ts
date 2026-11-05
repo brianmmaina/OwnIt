@@ -21,6 +21,7 @@ export type Row = {
   explained: boolean;
   verdict: "approve" | "patch" | "reject" | null;
   quiz: "pass" | "fail" | null;
+  tests_run?: boolean | null;
   on_b?: boolean;
 };
 export type Quiz = { result: "pass" | "fail"; t: string; asked: number; missed: number; summary: string };
@@ -29,6 +30,7 @@ export type Entry = {
   kind: "patch" | "reject" | "steer";
   step: number | null;
   sha: string | null;
+  reason?: string | null;
   by: string;
   note: string;
   resolved_by: string | null;
@@ -41,18 +43,29 @@ export type Status = {
   pending: Row[];
   history: Row[];
   open: Entry[];
-  rejected: Entry[];
+  rejected: (Entry & { subject?: string; dropped?: { commit: string; step: number | null; subject: string }[] })[];
+  resolved: Entry[];
   done: boolean;
   interview: Interview | null;
   coder: { message: string; t: string; tool: string | null; command: string | null } | null;
+  coder_idle?: boolean;
   progress: {
     total: number;
     on_b: number;
-    working_on: { kind: "fix"; entry: Entry } | { kind: "waiting" } | { kind: "step"; number: number; title: string } | null;
+    working_on:
+      | { kind: "fix"; entry: Entry }
+      | { kind: "paused"; entry: Entry }
+      | { kind: "waiting" }
+      | { kind: "step"; number: number; title: string }
+      | null;
+    skipped: number[];
   };
-  window: { unreviewed: number; max: number };
+  window: { unreviewed: number; ahead: number; max: number };
 };
 export type Show = {
+  replaces?: { commit: string; reason: string | null; note: string } | null;
+  tests_run?: { ran?: boolean; passed: boolean; exit_code: number | null; command: string | null; tail: string; seconds: number; t: string } | null;
+  acceptance?: { verdict: "met" | "not met" | "unclear"; text: string } | null;
   commit: string;
   parent: string;
   subject: string;
@@ -73,7 +86,7 @@ export type Show = {
 export type Profile = { configured: boolean; id: string; choices: { id: string; summary: string }[] };
 export type Config = {
   initialized: boolean;
-  settings: { integration_branch: string | null; max_unverified: number };
+  settings: { integration_branch: string | null; max_unverified: number; test_command: string | null };
   target: { name: string | null; source: string };
   branches: string[];
 };
@@ -133,11 +146,12 @@ export async function cli<T = any>(args: string[], input?: string): Promise<T> {
   return result;
 }
 
-export async function contract(): Promise<number> {
+export async function coreVersion(): Promise<{ version: string; contract: number }> {
   await ready;
   const [cmd, pre, env] = explainCommand();
-  return JSON.parse(await run(cmd, [...pre, "--version", "--json"], undefined, root(), env)).contract;
+  return JSON.parse(await run(cmd, [...pre, "--version", "--json"], undefined, root(), env));
 }
+
 
 export async function gitCommonDir(): Promise<string> {
   const out = (await run("git", ["rev-parse", "--git-common-dir"])).trim();

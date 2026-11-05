@@ -1,14 +1,15 @@
-// Explain VS Code extension (MVP1, contract 3). Layout: the Explain sidebar on the left (Commits graph, Review,
-// Explainer chat), diffs in the middle, the coder's Claude Code terminal on the right. The extension runs the
-// `explain` CLI for everything it shows or records; the explainer is a background Claude Code session.
+// Explain VS Code extension (MVP1, contract 3). Layout: the Explain sidebar on the left (Commits graph, Review),
+// diffs in the middle, the Explainer chat as the right editor column, the coder's Claude Code terminal in the bottom
+// panel. The extension runs the `explain` CLI for everything it shows or records; the explainer is a background
+// Claude Code session.
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import * as c from "./cli";
-import { Notes, GitFiles, openAll, openFile, SCHEME } from "./diff";
-import { agent, bundled, check, checked, setup } from "./core";
+import { Notes, GitFiles, openCompare, openFile, SCHEME } from "./diff";
+import { aboutEngineer, agent, bundled, check, checked, PROFILES, setup, you } from "./core";
 import { Explainer } from "./explainer";
-import { ChatPanel, SettingsPanel, View } from "./views";
+import { ChatPanel, filesColumn, SettingsPanel, View } from "./views";
 
 const POLL_MS = 3000;
 const CODER = "Explain: coder";
@@ -18,31 +19,87 @@ let status: c.Status | undefined;
 let selected: string | undefined; // the commit the Review view shows; undefined = the next to review
 let shown: { key: string; show: c.Show; html: string } | undefined;
 let lastPoke = "";
+let lastWake = ""; // the state wakeCoder last looked at
 let interviewDue = false; // every commit was just approved; start the interview once the explainer is free
 let openNext = false;
 let lastPresented: string | undefined; // the commit whose explanation the chat showed last
 let doomed: string[] = []; // commits a reject being typed would drop, highlighted in the graph
-let draft: { id: number; sha: string; action: "patch" | "reject"; text: string } | undefined; // from the chat
-let coderSeen = ""; // the coder.json timestamp already announced // open the shown commit's diff in the middle once it is loaded (after a click or a verdict)
+let draft: { id: number; sha: string; action: "patch" | "reject"; text: string; reason?: string } | undefined; // from the chat
+let coderSeen = ""; // the coder.json timestamp already announced
 let wasDone: boolean | undefined; // undefined until the first status, so a reload does not restart the interview
 let starting = false; // the sidebar shows the Start flow (new or continue), even while a feature is selected
 let quizzing: { sha: string; since: string | null } | undefined; // Approve was pressed: the quiz runs in the chat
 
+/** Sets (or clears) the running quiz, kept in workspaceState so a reload in the middle of it still records the pass. */
+function setQuizzing(value: typeof quizzing): void {
+  quizzing = value;
+  if (status?.feature) {
+    context.workspaceState.update(`explain.quiz.${status.feature}`, value);
+  }
+}
+
+function loadQuizzing(feature: string): void {
+  quizzing = context.workspaceState.get<typeof quizzing>(`explain.quiz.${feature}`);
+}
+
 let commitsView: View;
-let reviewView: View;
+let reviewView: { post(state: object): void; reveal(): void };
 let chatView: ChatPanel;
 let settingsView: SettingsPanel;
 let planningBusy = false; // the last busy state the planning view was drawn with
 let explainer: Explainer;
+let writer: Explainer; // explains new commits in the background (see Role in explainer.ts)
 let notes: Notes;
-let statusBar: vscode.StatusBarItem;
 
-async function render(markdown: string): Promise<string> {
-  try {
-    return await vscode.commands.executeCommand<string>("markdown.api.render", markdown);
-  } catch {
-    return `<pre>${markdown.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]!)}</pre>`;
+// The last lines of Explain's log and its errors, for "Report a problem".
+const recent: string[] = [];
+function remember(text: string): void {
+  recent.push(...text.split(/\r?\n/).filter(Boolean).map((l) => l.slice(0, 300)));
+  recent.splice(0, Math.max(0, recent.length - 80));
+}
+
+function showError(err: unknown): void {
+  const message = (err as Error)?.message ?? String(err);
+  remember(`error: ${message}`);
+  vscode.window.showErrorMessage(`Explain: ${message}`);
+}
+
+/** A problem report the tester reads, completes and sends: versions, requirements, the feature's state, recent log. */
+async function reportProblem(): Promise<void> {
+  const core = await c.coreVersion().then((v) => `${v.version} (contract ${v.contract})`, () => "not running");
+  const reqs = checked().map((r) => `${r.ok ? "ok" : "MISSING"} ${r.name}: ${r.detail}`).join("\n- ");
+  const feature = status ? `${status.feature}: ${status.history.length} approved, ${status.pending.length} awaiting review, ` +
+    `${status.open.length} open entries` : "none selected";
+  const text = `## Explain problem report\n\n**What happened:** \n\n**What you expected:** \n\n**Steps to get there:** \n\n---\n` +
+    `- Extension ${context.extension.packageJSON.version} (contract ${c.CONTRACT}), core ${core}\n` +
+    `- VS Code ${vscode.version}, ${process.platform} ${process.arch}\n- ${reqs}\n- Feature: ${feature}\n\n` +
+    "Recent log (check it holds nothing private before sending):\n\n```\n" + recent.join("\n") + "\n```\n";
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "markdown", content: text }));
+  await vscode.env.clipboard.writeText(text);
+  const pick = await vscode.window.showInformationMessage(
+    "Explain: the report is open and copied. Fill in what happened, then send it to the Explain team.", "Open issues page");
+  if (pick) {
+    await vscode.env.openExternal(vscode.Uri.parse(`${context.extension.packageJSON.repository.url}/issues/new`));
   }
+}
+
+const rendered = new Map<string, string>(); // markdown -> html: the chat is re-posted on every change
+async function render(markdown: string): Promise<string> {
+  const hit = rendered.get(markdown);
+  if (hit !== undefined) {
+    return hit;
+  }
+  let html: string;
+  try {
+    html = await vscode.commands.executeCommand<string>("markdown.api.render", markdown);
+  } catch {
+    html = `<pre>${markdown.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]!)}</pre>`;
+  }
+  if (rendered.size > 400) {
+    rendered.clear();
+  }
+  rendered.set(markdown, html);
+  return html;
 }
 
 function nextToReview(): string | undefined {
@@ -53,12 +110,11 @@ function nextToReview(): string | undefined {
 
 async function refresh(): Promise<void> {
   if (!(await isRepo())) {
-    // Not a git repository (or no folder open): say so plainly and offer to set git up, not a raw git error.
+    // Not a git repository (or no folder open): say so plainly, not a raw git error.
     status = undefined;
     commitsView.post({ type: "noRepo", folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null });
     commitsView.badge(0, "");
     reviewView.post({ type: "empty" });
-    statusBar.hide();
     return;
   }
   const feature = await c.currentFeature(context.workspaceState);
@@ -75,10 +131,10 @@ async function refresh(): Promise<void> {
       commitsView.post({ type: "error", message: (err as Error).message });
       return;
     }
-    commitsView.post({ type: "start", features, profile, config, current: feature ?? null, missing: missing() });
+    commitsView.post({ type: "start", features, profile, config, current: feature ?? null, missing: missing(),
+      requirements: checked() });
     commitsView.badge(0, "");
     reviewView.post({ type: "empty" });
-    statusBar.hide();
     return;
   }
   if (!(await c.seeded(feature))) {
@@ -93,9 +149,6 @@ async function refresh(): Promise<void> {
       busy: explainer.busy, activity: explainer.activity, missing: missing() });
     commitsView.badge(draft.plan ? 1 : 0, draft.plan ? "The plan is ready for your approval" : "");
     reviewView.post({ type: "empty" });
-    statusBar.text = draft.plan ? "$(checklist) Explain: approve the plan" : "$(comment-discussion) Explain: planning";
-    statusBar.command = "explain.commits.focus";
-    statusBar.show();
     return;
   }
   try {
@@ -104,31 +157,30 @@ async function refresh(): Promise<void> {
     commitsView.post({ type: "error", message: (err as Error).message });
     return;
   }
+  if (quizzing === undefined) {
+    loadQuizzing(feature);
+  }
   if (selected && !status.history.some((row) => row.commit === selected)) {
     selected = undefined; // rejected away
   }
   postCommits();
   const waiting = status.pending.filter((row) => row.verdict === null).length;
-  statusBar.text = status.coder
-    ? "$(bell-dot) Explain: the coder is asking permission"
-    : status.done ? "$(pass) Explain: ready to sign off" : `$(eye) Explain: ${waiting} to review`;
-  statusBar.command = status.coder ? "explain.showCoder" : "explain.commits.focus";
   commitsView.badge(
     waiting + (status.coder ? 1 : 0),
     status.coder ? "The coder is asking permission" : `${waiting} commit${waiting === 1 ? "" : "s"} to review`,
   );
   announceCoder(status.coder);
-  statusBar.show();
   try {
     if (await checkQuiz()) {
       status = await c.cli<c.Status>(["status", "--feature", feature]); // the approval moved B
       postCommits();
     }
   } catch (err) {
-    vscode.window.showErrorMessage(`Explain: ${(err as Error).message}`);
+    showError(err);
   }
   await postReview();
   automate(feature);
+  void wakeCoder(feature);
 }
 
 function postCommits(): void {
@@ -154,14 +206,55 @@ function announceCoder(coder: c.Status["coder"]): void {
   });
 }
 
+type Event = { kind: "approve" | "patch" | "fix" | "reject" | "pending" | "steer" | "interview"; text: string; sha?: string };
+
+/** Every verdict in order, for the Review view's Timeline: commits as they were reviewed, each reject where its
+ * redo came, standing steers, and the interview. */
+function timeline(s: c.Status): Event[] {
+  const entries = [...s.open, ...s.resolved];
+  const events: Event[] = [];
+  const quiz = (r: c.Row) => (r.quiz ? `, quiz ${r.quiz === "pass" ? "passed" : "not passed"}` : "");
+  for (const row of s.history) {
+    const answered = row.resolves ? entries.find((e) => e.id === row.resolves) ?? s.rejected.find((e) => e.id === row.resolves) : undefined;
+    if (answered?.kind === "reject") {
+      const rej = s.rejected.find((e) => e.id === answered.id);
+      const dropped = rej?.dropped?.length ? `; dropped ${rej.dropped.map((d) => `#${d.step}`).join(", ")}` : "";
+      events.push({ kind: "reject", text: `#${answered.step} rejected (${answered.reason ?? "no reason"}): ${answered.note}${dropped}` });
+    }
+    const patch = entries.find((e) => e.kind === "patch" && e.sha && row.commit.startsWith(e.sha));
+    const label = `#${row.step} ${row.subject}`;
+    if (row.verdict === "patch" && patch) {
+      events.push({ kind: "patch", sha: row.commit,
+        text: `${label}: patched ${patch.id} "${patch.note}"${patch.resolved_by ? `, fixed by ${patch.resolved_by}` : ", fix pending"}` });
+    } else if (row.verdict === "approve" || row.on_b) {
+      events.push({ kind: row.resolves ? "fix" : "approve", sha: row.commit,
+        text: `${label}: approved${row.resolves ? ` (answers ${row.resolves})` : ""}${quiz(row)}` });
+    } else {
+      events.push({ kind: "pending", sha: row.commit, text: `${label}: awaiting review` });
+    }
+  }
+  for (const rej of s.rejected.filter((e) => !e.resolved_by && !s.history.some((r) => r.resolves === e.id))) {
+    events.push({ kind: "reject", text: `#${rej.step} rejected (${rej.reason ?? "no reason"}): ${rej.note}; redo pending` });
+  }
+  for (const steer of entries.filter((e) => e.kind === "steer")) {
+    events.push({ kind: "steer", text: `Steer ${steer.id}: ${steer.note}` });
+  }
+  if (s.interview) {
+    events.push({ kind: "interview", text: `Signoff interview: ${s.interview.assessment}${s.interview.current ? "" : " (out of date)"}` });
+  }
+  return events;
+}
+
 async function postReview(): Promise<void> {
   if (!status) {
     return;
   }
+  const events = timeline(status);
   const sha = selected ?? nextToReview();
   const row = status.history.find((r) => r.commit === sha);
   if (!sha || !row) {
     reviewView.post({
+      timeline: events,
       type: status.done ? "signoff" : "idle",
       progress: status.progress,
       coder: status.coder,
@@ -180,6 +273,7 @@ async function postReview(): Promise<void> {
   const waiting = status.pending.filter((r) => r.verdict === null);
   const later = status.pending.slice(status.pending.findIndex((r) => r.commit === sha) + 1);
   reviewView.post({
+    timeline: events,
     drops: later.map((r) => ({ commit: r.commit, step: r.step })),
     draft: draft?.sha === sha ? draft : undefined,
     entry: row.resolves ? status.open.find((e) => e.id === row.resolves) : undefined,
@@ -241,7 +335,10 @@ function markRead(editor: vscode.TextEditor): void {
   done.add(file);
   const key = `explain.read.${status.feature}`;
   const saved = context.workspaceState.get<Record<string, string[]>>(key, {});
-  context.workspaceState.update(key, { ...saved, [sha]: [...done] }).then(() => postReview());
+  context.workspaceState.update(key, { ...saved, [sha]: [...done] }).then(() => {
+    postReview();
+    postChat();
+  });
 }
 
 /** Approve: refused until every file was read, then the quiz runs in the chat; the verdict follows a pass. */
@@ -255,7 +352,7 @@ async function requestApproval(sha: string): Promise<void> {
   }
   const feature = await requireFeature();
   await startExplainer(feature);
-  quizzing = { sha, since: show.quiz?.t ?? null };
+  setQuizzing({ sha, since: show.quiz?.t ?? null });
   explainer.note(`Approval quiz · #${show.step} · ${sha.slice(0, 7)}`, sha);
   chatView.reveal();
   explainer.send(`Quiz me before I approve ${sha.slice(0, 7)} (step #${show.step}).`, {
@@ -271,14 +368,14 @@ async function checkQuiz(): Promise<boolean> {
   }
   const { sha, since } = quizzing;
   if (!status.pending.some((r) => r.commit === sha && r.verdict === null)) {
-    quizzing = undefined; // rejected, or approved some other way
+    setQuizzing(undefined); // rejected, or approved some other way
     return false;
   }
   const show = await c.cli<c.Show>(["show", sha, "--feature", status.feature]);
   if (!show.quiz || show.quiz.t === since) {
     return false;
   }
-  quizzing = undefined;
+  setQuizzing(undefined);
   if (show.quiz.result === "pass") {
     await verdict(sha, "approve");
     vscode.window.setStatusBarMessage(`Explain: quiz passed, ${sha.slice(0, 7)} approved`, 5000);
@@ -298,11 +395,49 @@ async function postChat(): Promise<void> {
     busy: explainer.busy,
     activity: explainer.activity,
     running: explainer.running,
+    draft: explainer.draft ? await render(explainer.draft) : "",
+    // the read gate, for the chat's "Check your understanding" cards
+    reading: shown ? { read: readFiles(shown.show.commit).size, total: shown.show.files.length } : undefined,
   });
+}
+
+/** The reply as it is being written: only the live bubble is redrawn. */
+async function postDraft(): Promise<void> {
+  chatView.tell({ type: "draft", html: explainer.draft ? await render(explainer.draft) : "" });
 }
 
 /** Keep the explainer going without the engineer having to ask: explain new commits in the background, walk the
  * engineer through each commit as it comes up for review, and start the interview when everything is approved. */
+/** The coder ended its turn (e.g. after `explain next` said "waiting") and nothing restarts a stopped Claude Code
+ * session on its own. When `explain next` now has work for it (a fix or a step), type `/explain-code <f>` into its
+ * terminal, once per state. Waiting for review costs nothing this way: an idle coder uses no tokens. */
+async function wakeCoder(feature: string): Promise<void> {
+  const term = vscode.window.terminals.find((t) => t.name.startsWith(CODER));
+  if (!status?.coder_idle || status.coder || !term) {
+    return;
+  }
+  const key = `${status.refs.a}:${status.refs.b}:${status.open.map((e) => e.id).join(",")}`;
+  if (key === lastWake) {
+    return; // asked already: `explain next` only changes its answer when one of these does
+  }
+  lastWake = key;
+  const next = await c.cli<{ action: string }>(["next", "--wait", "0", "--feature", feature]).catch(() => null);
+  if (next?.action !== "fix" && next?.action !== "go") {
+    return;
+  }
+  term.sendText(`/explain-code ${feature}`, false);
+  // Enter on its own (typed with the text, Claude Code may take it as part of a paste), and again until the hook
+  // reports the prompt was submitted (UserPromptSubmit removes coder-idle).
+  const idle = path.join(await c.sharedDir(feature), "coder-idle");
+  for (const wait of [400, 3000, 6000]) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (!fs.existsSync(idle)) {
+      return;
+    }
+    term.sendText("\r", false);
+  }
+}
+
 function automate(feature: string): void {
   if (!status || !explainer.running || explainer.feature !== feature) {
     return;
@@ -317,20 +452,24 @@ function automate(feature: string): void {
     interviewDue = false;
   }
   wasDone = status.done;
-  if (explainer.busy) {
-    return;
-  }
   const unexplained = status.pending.filter((row) => !row.explained).map((row) => row.commit);
   const key = unexplained.join(",");
-  if (unexplained.length && key !== lastPoke) {
+  if (unexplained.length && key !== lastPoke && writer.running && !writer.busy) {
     lastPoke = key;
-    explainer.send("New commits to explain.", { hidden: true, quiet: true, label: "Explaining new commits…" });
-    return;
+    writer.send("New commits to explain.", { hidden: true, quiet: true, label: "Explaining new commits…" });
+  }
+  if (explainer.busy || quizzing) {
+    return; // a quiz is a conversation: nothing else goes into the chat until it ends
   }
   const next = status.pending.find((row) => row.verdict === null);
   const walked = context.workspaceState.get<string[]>(`explain.walked.${feature}`, []);
   if (next?.explained && walked.includes(next.commit) && !explainer.presented(next.commit)) {
     void presentCommit(next); // e.g. after a reload: show its explanation again, without asking the model
+  }
+  if (next?.explained && !walked.includes(next.commit) && !you().walkthrough) {
+    context.workspaceState.update(`explain.walked.${feature}`, [...walked, next.commit]);
+    void presentCommit(next); // walkthrough off: the explanation still comes up, without the guided follow-up
+    return;
   }
   if (next?.explained && !walked.includes(next.commit)) {
     context.workspaceState.update(`explain.walked.${feature}`, [...walked, next.commit]);
@@ -381,15 +520,22 @@ async function walkThrough(row: c.Row): Promise<void> {
     lastPresented = undefined;
     await presentCommit(row, entry); // once: a click or a reload may already have put it in the chat
   }
+  const why = entry?.reason ? ` (reason: ${entry.reason})` : "";
   const answers = entry
-    ? ` It answers ${entry.id}, my ${entry.kind} of step #${entry.step} (${entry.sha}): "${entry.note}". ` +
-      "Start with whether it does what I asked."
+    ? ` It answers ${entry.id}, my ${entry.kind} of step #${entry.step} (${entry.sha})${why}: "${entry.note}". ` +
+      "Start with whether it does what I asked." +
+      (entry.kind === "reject"
+        ? ` Then say what changed since the rejected version (git diff ${entry.sha} ${row.commit.slice(0, 7)}).`
+        : "")
     : "";
+  // The writer session wrote the explanation, so this session has not seen it: hand it over with the request.
+  const explanation = await explanationOf(row.commit);
   explainer.send(
     `I'm reviewing ${row.commit.slice(0, 7)} (step #${row.step}) now` +
       (position ? `, ${position} of ${status!.pending.length} awaiting review.` : ".") +
       " Its explanation is already in the chat above. Walk me through it." +
-      answers,
+      answers +
+      (explanation ? `\n\nThe explanation, as stored:\n\n${explanation}` : ""),
     { hidden: true, label: entry ? `Checking the fix for ${entry.id}…` : `Walking you through #${row.step}…` },
   );
 }
@@ -398,7 +544,11 @@ async function walkThrough(row: c.Row): Promise<void> {
 
 /** The chat's agent for this feature: grill-me until the plan is approved (seeded), the explainer after. */
 async function startExplainer(feature: string): Promise<void> {
-  explainer.start(feature, c.root(), (await c.seeded(feature)) ? "explainer" : "planner");
+  const seeded = await c.seeded(feature);
+  explainer.start(feature, c.root(), seeded ? "explainer" : "planner", aboutEngineer());
+  if (seeded) {
+    writer.start(feature, c.root(), "writer", aboutEngineer());
+  }
   chatView.reveal();
 }
 
@@ -430,10 +580,6 @@ async function launchCoder(feature: string): Promise<void> {
   term.sendText(`${claude} --permission-mode acceptEdits${coderModel ? ` --model ${coderModel}` : ""} "/explain-code ${feature}"`);
 }
 
-/** Gives a started feature its plan: grill-me in the chat (the Start flow), or, from the command palette only,
- * seed from a plan.md file (then start both agents). The sidebar never offers arbitrary plan files. */
-type PlanChoice = { kind: "file"; path: string } | { kind: "browse" } | { kind: "grill" };
-
 /** The permission rule that would let the coder run this again without asking, e.g. Bash(python -m pytest:*). */
 function allowRule(tool: string | null, command: string | null): string | null {
   if (!tool) {
@@ -450,47 +596,6 @@ function allowRule(tool: string | null, command: string | null): string | null {
   const two = ["python", "python3", "npm", "npx", "uv", "pip", "pip3", "git", "cargo", "go", "make"].includes(words[0]);
   const prefix = words.slice(0, words[0].match(/^python3?$/) && words[1] === "-m" ? 3 : two ? 2 : 1).join(" ");
   return /[()]/.test(prefix) ? null : `Bash(${prefix}:*)`;
-}
-
-async function plan(feature: string, choice?: PlanChoice): Promise<void> {
-  if (!choice) {
-    const how = await vscode.window.showQuickPick(
-      [
-        { label: "Use an existing plan.md", detail: "Seeds scoping.md from a file, then starts the coder and the explainer" },
-        { label: "Plan with grill-me", detail: "Opens a Claude Code terminal running /grill-me" },
-      ],
-      { placeHolder: `How should ${feature} be planned?` },
-    );
-    if (!how) {
-      return;
-    }
-    choice = how.label === "Plan with grill-me" ? { kind: "grill" } : { kind: "browse" };
-  }
-  if (choice.kind === "grill") {
-    await startExplainer(feature); // grill-me in the chat
-    return;
-  }
-  let file = choice.kind === "file" ? choice.path : undefined;
-  if (!file) {
-    const picked = await vscode.window.showOpenDialog({ filters: { Markdown: ["md"] }, canSelectMany: false, openLabel: "Use this plan" });
-    if (!picked) {
-      return;
-    }
-    file = picked[0].fsPath;
-  }
-  await c.cli(["seed", "--feature", feature, "--plan", file]);
-  const recent = context.globalState.get<string[]>("explain.recentPlans", []);
-  await context.globalState.update("explain.recentPlans", [file, ...recent.filter((p) => p !== file)].slice(0, 5));
-  await launchCoder(feature);
-  await startExplainer(feature);
-}
-
-/** Start a feature from the sidebar's Start form. */
-async function startFeature(name: string, choice: PlanChoice): Promise<void> {
-  await c.cli(["start", name]);
-  await forget(name);
-  await selectFeature(name);
-  await plan(name, choice);
 }
 
 /** A new feature may reuse an old name: drop what the panel remembered about the old one. */
@@ -511,6 +616,9 @@ async function discard(feature: string): Promise<void> {
   }
   if (explainer.feature === feature) {
     explainer.reset();
+  }
+  if (writer.feature === feature) {
+    writer.reset();
   }
   vscode.window.terminals.find((t) => t.name === CODER)?.dispose();
   await c.cli(["discard", feature]);
@@ -538,15 +646,17 @@ async function selectFeature(feature: string): Promise<void> {
   wasDone = undefined;
   interviewDue = false;
   await context.workspaceState.update(`explain.walked.${feature}`, []);
+  loadQuizzing(feature);
   notes.clear();
   await startExplainer(feature);
 }
 
 // --- what the views send back ---------------------------------------------------------------------
 
-async function verdict(sha: string, action: string, note = ""): Promise<void> {
+async function verdict(sha: string, action: string, note = "", reason = ""): Promise<void> {
   const feature = await requireFeature();
-  const result = await c.cli(["verdict", sha, action, "--feature", feature, ...(note ? ["--note", note] : [])]);
+  const result = await c.cli(["verdict", sha, action, "--feature", feature, ...(note ? ["--note", note] : []),
+    ...(reason ? ["--reason", reason] : [])]);
   selected = undefined;
   doomed = [];
   draft = undefined;
@@ -582,7 +692,28 @@ async function tryCode(feature: string, sha: string | null): Promise<void> {
 
 async function attest(): Promise<void> {
   const feature = await requireFeature();
-  const result = await c.cli(["attest", "--feature", feature, "--interview", "passed"]);
+  const args = ["attest", "--feature", feature, "--interview", "passed"];
+  const session = explainer.feature === feature && explainer.role === "explainer" ? explainer.session : undefined;
+  if (session) {
+    args.push("--conversation", session); // the interview's transcript: its digest goes into the attestation
+  }
+  let result;
+  try {
+    result = await c.cli(args);
+  } catch (err) {
+    if (!/no-transcript-ok/.test((err as Error).message)) {
+      throw err;
+    }
+    const pick = await vscode.window.showWarningMessage(
+      "The interview transcript wasn't found, so the attestation can't include its digest.",
+      { modal: true, detail: "Attest anyway? git-signoff records this as VERIFIED_BY_HUMAN_NO_TRANSCRIPT_DIGEST." },
+      "Attest without it",
+    );
+    if (pick !== "Attest without it") {
+      return;
+    }
+    result = await c.cli([...args, "--no-transcript-ok"]);
+  }
   const link: string | null = result.pr ?? result.compare;
   const message = `Explain: attested ${result.commit.slice(0, 7)}. ${result.messages.join(" ")}`;
   if (link) {
@@ -612,12 +743,12 @@ async function onMessage(message: any): Promise<void> {
         if (message.action === "approve") {
           await requestApproval(message.sha); // the reading gate, then the quiz; never a direct approve
         } else {
-          quizzing = undefined;
-          await verdict(message.sha, message.action, message.note);
+          setQuizzing(undefined);
+          await verdict(message.sha, message.action, message.note, message.reason);
         }
         break;
       case "cancelQuiz":
-        quizzing = undefined;
+        setQuizzing(undefined);
         break;
       case "openFile":
         if (shown) {
@@ -629,9 +760,40 @@ async function onMessage(message: any): Promise<void> {
         return;
       case "openAll":
         if (shown) {
-          await openAll(shown.show, notes);
+          await openCommit(shown.show); // each file in its own tab, so each counts toward the reading gate
         }
         break;
+      case "compareRejected":
+        if (shown?.show.replaces) {
+          const old = shown.show.replaces.commit;
+          const files = (await c.run("git", ["show", "--name-only", "--format=", old])).split(/\r?\n/).filter(Boolean);
+          await openCompare(shown.show, old, files, notes);
+        }
+        return;
+      case "helpReject": {
+        const row = status?.history.find((r) => r.commit === message.sha);
+        await startExplainer(await requireFeature());
+        chatView.reveal();
+        explainer.send(
+          `I'm thinking of rejecting ${message.sha.slice(0, 7)} (step #${row?.step}). Help me say why: from our ` +
+            "conversation and the commit, pick a reason type (misread-plan, approach, bug, scope, quality or other) " +
+            "and draft the note as a ```reject block whose first line is \"Reason: <type>\".",
+          { label: "Drafting a reject note…" },
+        );
+        return;
+      }
+      case "ask": {
+        const feature = await requireFeature();
+        await startExplainer(feature);
+        chatView.reveal();
+        const sha = nextToReview() ?? shown?.show.commit;
+        if (message.kind === "where") {
+          explainer.send("Where are we? Sum up the feature so far.");
+        } else if (message.kind === "run" && sha) {
+          explainer.send(`Show me how ${sha.slice(0, 7)} runs: trace one realistic call through the changed code, step by step.`);
+        }
+        return;
+      }
       case "attest":
         await attest();
         break;
@@ -669,18 +831,21 @@ async function onMessage(message: any): Promise<void> {
         if (!sha) {
           throw new Error("Nothing is awaiting review, so there is nothing to patch.");
         }
-        draft = { id: Date.now(), sha, action: message.action, text: message.text };
+        draft = { id: Date.now(), sha, action: message.action, text: message.text, reason: message.reason };
         selected = undefined;
         reviewView.reveal();
         break;
       }
+      case "install":
+        await installMissing(message.name);
+        break;
+      case "recheck":
+        await check();
+        break;
       case "openLine":
         if (shown) {
           await openFile(shown.show, message.path, notes, message.line);
         }
-        break;
-      case "startForm":
-        await startFeature(message.name, message.choice);
         break;
       case "startNew":
         await startNew(message.name);
@@ -711,9 +876,6 @@ async function onMessage(message: any): Promise<void> {
           "an acceptance line, and list those under Open questions in the preamble.");
         break;
       }
-      case "planForm":
-        await plan(await requireFeature(), message.choice);
-        break;
       case "allow": {
         await c.cli(["allow", message.rule, "--feature", await requireFeature()]);
         vscode.window.showInformationMessage(
@@ -727,7 +889,7 @@ async function onMessage(message: any): Promise<void> {
         return;
     }
   } catch (err) {
-    vscode.window.showErrorMessage(`Explain: ${(err as Error).message}`);
+    showError(err);
   }
   await refresh();
 }
@@ -738,19 +900,22 @@ export function activate(ctx: vscode.ExtensionContext): void {
   context = ctx;
   const coreReady = setup(ctx).catch((err) => vscode.window.showErrorMessage(`Explain: ${err.message}`));
   c.setReady(coreReady);
-  const log = vscode.window.createOutputChannel("Explain");
+  const channel = vscode.window.createOutputChannel("Explain");
+  const log = {
+    append: (text: string) => { remember(text); channel.append(text); },
+    appendLine: (text: string) => { remember(text); channel.appendLine(text); },
+  };
   explainer = new Explainer(ctx.workspaceState, log);
+  writer = new Explainer(ctx.workspaceState, log);
   notes = new Notes(async (question) => {
     chatView.reveal();
     return explainer.send(question);
   });
   commitsView = new View(ctx.extensionUri, "commits", onMessage);
-  reviewView = new View(ctx.extensionUri, "review", onMessage);
+  reviewView = commitsView.pane("review"); // Review is drawn below the graph, in the same view: one scroll, no splitter
   chatView = new ChatPanel(ctx.extensionUri, onMessage);
   settingsView = new SettingsPanel(ctx.extensionUri, onSettings);
   commitsView.resolved = () => widenSidebarOnce();
-  statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
-  statusBar.command = "explain.commits.focus";
 
   const command = (name: string, fn: (...args: any[]) => Promise<unknown>) =>
     ctx.subscriptions.push(
@@ -758,33 +923,13 @@ export function activate(ctx: vscode.ExtensionContext): void {
         try {
           await fn(...args);
         } catch (err) {
-          vscode.window.showErrorMessage(`Explain: ${(err as Error).message}`);
+          showError(err);
         } finally {
           await refresh();
         }
       }),
     );
 
-  command("gitInit", async () => {
-    // One click for a folder that is not a repository yet: git init, a first commit, then Explain's own setup.
-    const folder = c.root();
-    const pick = await vscode.window.showWarningMessage(
-      `Set up git and Explain in ${path.basename(folder)}?`,
-      { modal: true, detail: "Runs git init here and commits the folder's current files as \"Initial commit\" " +
-        "(anything your .gitignore excludes is left out). Then sets up Explain (.explain/config.json, the hook in " +
-        ".claude/settings.json, the skills in .claude/skills/) and commits that too. Nothing is pushed." },
-      "Set up and commit",
-    );
-    if (pick !== "Set up and commit") {
-      return;
-    }
-    await c.run("git", ["init"], undefined, folder);
-    await c.run("git", ["add", "-A"], undefined, folder);
-    await c.run("git", ["commit", "--allow-empty", "-m", "Initial commit"], undefined, folder);
-    await c.cli(["init", "--commit"]);
-    await check();
-    vscode.window.showInformationMessage("Explain: git and Explain are set up in this folder. Start a feature when ready.");
-  });
   command("init", async () => {
     const branch = (await c.run("git", ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
     const pick = await vscode.window.showWarningMessage(
@@ -810,7 +955,6 @@ export function activate(ctx: vscode.ExtensionContext): void {
     await vscode.commands.executeCommand("explain.commits.focus");
   });
 
-  command("plan", async () => plan(await requireFeature()));
   command("settings", async () => {
     settingsView.reveal();
     await postSettings();
@@ -834,8 +978,11 @@ export function activate(ctx: vscode.ExtensionContext): void {
     }
   });
   command("showChat", async () => chatView.reveal());
+  command("reportProblem", reportProblem);
+  command("installMissing", async (name?: string) => installMissing(name));
   command("restartExplainer", async () => {
     explainer.reset();
+    writer.reset();
     lastPoke = "";
     lastPresented = undefined;
     await context.workspaceState.update(`explain.walked.${await requireFeature()}`, []); // walk the current one again
@@ -845,7 +992,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
 
   command("openPlan", async () => {
     const file = path.join(await c.sharedDir(await requireFeature()), "scoping.md");
-    await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true, viewColumn: vscode.ViewColumn.One });
+    await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true, viewColumn: await filesColumn() });
   });
 
   command("steer", async () => {
@@ -856,14 +1003,47 @@ export function activate(ctx: vscode.ExtensionContext): void {
     }
   });
 
+  ctx.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if ((e.affectsConfiguration("explain.you") || e.affectsConfiguration("explain.explainer.detail") ||
+          e.affectsConfiguration("explain.explainer.familiarity")) && explainer.running) {
+        // Applies from the next message on; the session keeps its context (no restart).
+        explainer.send(`My preferences changed. ${aboutEngineer()} Reply with "Noted." only.`,
+          { hidden: true, quiet: true, label: "Updating your preferences…" });
+      }
+    }),
+  );
   command("attest", attest);
+  command("askAboutSelection", async () => {
+    // Right-click in a commit's diff: ask the explainer about the selected lines.
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.uri.scheme !== SCHEME) {
+      throw new Error("Select some code in a commit's diff first.");
+    }
+    const uri = editor.document.uri;
+    const sel = editor.selection;
+    const code = editor.document.getText(sel.isEmpty ? editor.document.lineAt(sel.active.line).range : sel);
+    const question = await vscode.window.showInputBox({
+      prompt: `Ask the explainer about ${uri.path.slice(1)}:${sel.start.line + 1}${sel.end.line > sel.start.line ? `-${sel.end.line + 1}` : ""}`,
+      placeHolder: "What does this do, and why here?",
+      ignoreFocusOut: true,
+    });
+    if (!question?.trim()) {
+      return;
+    }
+    await startExplainer(await requireFeature());
+    chatView.reveal();
+    const where = `${uri.path.slice(1)}:${sel.start.line + 1}${sel.end.line > sel.start.line ? `-${sel.end.line + 1}` : ""}`;
+    explainer.send(`About ${where} in commit ${uri.query.slice(0, 7)}: ${question.trim()}\n\n\`\`\`\n${code}\n\`\`\``);
+  });
   command("replyNote", async (reply: vscode.CommentReply) => notes.reply(reply));
 
   ctx.subscriptions.push(
-    log,
-    statusBar,
+    channel,
     notes,
     { dispose: () => explainer.stop() },
+    { dispose: () => writer.stop() },
+    explainer.onDidDraft(() => postDraft()),
     explainer.onDidChange(() => {
       postChat();
       postReview();
@@ -875,7 +1055,6 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.window.onDidChangeTextEditorVisibleRanges((e) => markRead(e.textEditor)),
     vscode.window.onDidChangeVisibleTextEditors((editors) => editors.forEach(markRead)),
     vscode.window.registerWebviewViewProvider("explain.commits", commitsView),
-    vscode.window.registerWebviewViewProvider("explain.review", reviewView),
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, new GitFiles()),
   );
 
@@ -910,11 +1089,12 @@ async function postSettings(): Promise<void> {
       version: context.extension.packageJSON.version,
       requirements: checked(),
       agent: {
-        tool: vscode.workspace.getConfiguration("explain").get<string>("agent") || "claude-code",
         command: vscode.workspace.getConfiguration("explain").get<string>("claudePath") || "",
-        coderModel: vscode.workspace.getConfiguration("explain").get<string>("coderModel") || "default",
-        explainerModel: vscode.workspace.getConfiguration("explain").get<string>("explainerModel") || "default",
+        coderModel: agent().coderModel ?? "default",
+        explainerModel: agent().explainerModel ?? "default",
       },
+      you: you(),
+      profiles: PROFILES,
     });
   } catch (err) {
     settingsView.post({ type: "error", message: (err as Error).message });
@@ -926,16 +1106,22 @@ async function onSettings(message: any): Promise<void> {
     switch (message.type) {
       case "save": {
         await c.cli(["config", "--set", `integration_branch=${message.integration_branch ?? ""}`,
-          "--set", `max_unverified=${message.max_unverified}`]);
+          "--set", `max_unverified=${message.max_unverified}`, "--set", `test_command=${message.test_command ?? ""}`]);
         if (message.profile && message.profile !== message.currentProfile) {
           await c.cli(["profile", "--set", message.profile]);
         }
         const cfg = vscode.workspace.getConfiguration("explain");
         const target = vscode.ConfigurationTarget.Global;
-        await cfg.update("agent", message.agent || "claude-code", target);
         await cfg.update("coderModel", message.coderModel || "default", target);
         await cfg.update("explainerModel", message.explainerModel || "default", target);
         await cfg.update("claudePath", message.command || "", target);
+        if (message.you) {
+          await cfg.update("you.profile", message.you.profile, target);
+          await cfg.update("you.about", message.you.about, target);
+          await cfg.update("explainer.detail", message.you.detail, target);
+          await cfg.update("explainer.familiarity", message.you.familiarity, target);
+          await cfg.update("explainer.walkthrough", message.you.walkthrough, target);
+        }
         await check();
         vscode.window.setStatusBarMessage("Explain: settings saved", 3000);
         break;
@@ -946,18 +1132,20 @@ async function onSettings(message: any): Promise<void> {
       case "recheck":
         await check();
         break;
+      case "install":
+        await installMissing(message.name);
+        break;
       case "openConfig":
         await vscode.window.showTextDocument(vscode.Uri.file(path.join(c.root(), ".explain", "config.json")));
         return;
     }
   } catch (err) {
-    vscode.window.showErrorMessage(`Explain: ${(err as Error).message}`);
+    showError(err);
   }
   await postSettings();
   await refresh();
 }
 
-/** Requirements that failed the last check, for the sidebar's banner. */
 /** Whether the open folder is inside a git repository that has at least one commit. */
 async function isRepo(): Promise<boolean> {
   if (!vscode.workspace.workspaceFolders?.length) {
@@ -971,8 +1159,34 @@ async function isRepo(): Promise<boolean> {
   }
 }
 
-function missing(): { name: string; fix: string }[] {
-  return checked().filter((r) => !r.ok).map((r) => ({ name: r.name, fix: r.fix }));
+/** Requirements that failed the last check, for the sidebar's setup screen and banner. */
+function missing(): { name: string; fix: string; install?: string }[] {
+  return checked().filter((r) => !r.ok).map((r) => ({ name: r.name, fix: r.fix, install: r.install }));
+}
+
+/** Installs a missing requirement (the first installable one when no name is given) in a terminal the engineer
+ * watches, then offers a reload so Explain starts again with it. */
+async function installMissing(name?: string): Promise<void> {
+  const req = checked().find((r) => !r.ok && r.install && (!name || r.name === name));
+  if (!req?.install) {
+    vscode.window.showWarningMessage(`Explain: no automatic install for ${name ?? "this"}. ${checked().find((r) => !r.ok)?.fix ?? ""}`);
+    return;
+  }
+  const term = vscode.window.createTerminal({ name: `Explain: install ${req.name}` });
+  term.show(false);
+  term.sendText(req.install);
+  const pick = await vscode.window.showInformationMessage(
+    `Explain: setting up ${req.name} in the terminal. When it finishes, reload the window.`, "Reload window", "Check again");
+  if (pick === "Reload window") {
+    await vscode.commands.executeCommand("workbench.action.reloadWindow");
+  } else if (pick === "Check again") {
+    const still = (await check()).filter((r) => !r.ok);
+    if (still.length) {
+      vscode.window.showWarningMessage(`Explain: still missing ${still.map((r) => r.name).join(", ")}.`);
+    } else {
+      await vscode.commands.executeCommand("workbench.action.reloadWindow");
+    }
+  }
 }
 
 async function boot(): Promise<void> {
@@ -981,15 +1195,24 @@ async function boot(): Promise<void> {
   // Every start: check what Explain needs, and say what is missing.
   const failed = (await check()).filter((r) => !r.ok);
   if (failed.length) {
-    vscode.window.showWarningMessage(`Explain: missing ${failed.map((r) => r.name).join(", ")}. ${failed[0].fix}`,
-      "Open Settings").then((pick) => pick && vscode.commands.executeCommand("explain.settings"));
+    // Offer to install the first one we know how to install; the rest are listed in Settings.
+    const installable = failed.find((r) => r.install);
+    const buttons = installable ? [installable.action ?? `Install ${installable.name}`, "Open Settings"] : ["Open Settings"];
+    vscode.window.showWarningMessage(`Explain: missing ${failed.map((r) => r.name).join(", ")}. ${(installable ?? failed[0]).fix}`,
+      ...buttons).then((pick) => {
+      if (pick === "Open Settings") {
+        vscode.commands.executeCommand("explain.settings");
+      } else if (pick && installable) {
+        vscode.commands.executeCommand("explain.installMissing", installable.name);
+      }
+    });
     await refresh();
     if (failed.some((r) => r.name === "Python 3.10+")) {
       return; // nothing below can run without the core
     }
   }
   try {
-    const version = await c.contract();
+    const version = (await c.coreVersion()).contract;
     if (version !== c.CONTRACT) {
       vscode.window.showErrorMessage(`Explain: the core speaks contract ${version}; this extension needs ${c.CONTRACT}.`);
       return;
@@ -1043,7 +1266,7 @@ async function offerSkillUpdate(): Promise<void> {
       await c.cli(["init", "--commit"]);
       vscode.window.setStatusBarMessage("Explain: skills updated", 4000);
     } catch (err) {
-      vscode.window.showErrorMessage(`Explain: ${(err as Error).message}`);
+      showError(err);
     }
   }
 }

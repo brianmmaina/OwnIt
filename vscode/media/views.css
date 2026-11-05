@@ -13,7 +13,6 @@ button.danger { color: var(--ex-error); }
 a { color: var(--ex-link); text-decoration: none; }
 textarea { width: 100%; box-sizing: border-box; background: var(--ex-input-bg); color: var(--ex-input-fg); border: 1px solid var(--ex-input-border); font: inherit; padding: 4px 6px; resize: vertical; }
 textarea:focus { outline: 1px solid var(--ex-focus); }
-.welcome { padding: 8px 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .heading { margin: 10px 0 4px; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ex-muted); }
 
 .tag { display: inline-block; font-size: 0.8em; padding: 0 5px; border-radius: var(--ex-radius); margin-left: 4px; white-space: nowrap; background: var(--ex-badge-bg); color: var(--ex-badge-fg); }
@@ -118,7 +117,22 @@ blockquote { margin: 6px 0; padding: 4px 8px; border-left: 3px solid var(--ex-qu
 .asked .tag { margin-left: 0; margin-right: 4px; }
 .drops { margin: 0 0 6px; }
 .drops[hidden] { display: none; }
-.draft-card { margin: 6px 0; padding: 6px 8px; border: 1px dashed var(--ex-patch); border-radius: var(--ex-radius-lg); }
+.card { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--vscode-panel-border, rgba(128,128,128,.35)); border-radius: var(--ex-radius-lg); }
+.card-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; opacity: .75; margin-bottom: 4px; }
+.draft-card { border-style: dashed; border-color: var(--ex-patch); }
+.draft-card.reject { border-color: var(--ex-reject); }
+.card.choices { border: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.card.trace ol { margin: 0; padding-left: 20px; }
+.card.trace li { margin: 2px 0; }
+.callout { border-left-width: 3px; }
+.callout.risk { border-left-color: var(--vscode-editorWarning-foreground); }
+.callout.tested { border-left-color: var(--vscode-testing-iconPassed, #3fb950); }
+.callout.predict, .callout.check { border-left-color: var(--vscode-textLink-foreground); }
+.card.quiz .option.picked, .card.quiz .sure .picked { outline: 2px solid var(--vscode-focusBorder); }
+.card.quiz .answer { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.card.quiz .sure { display: flex; gap: 6px; }
+.card.quiz textarea { width: 100%; box-sizing: border-box; }
+.card.quiz .dont-know { font-size: 12px; }
 .draft-text { margin: 4px 0 6px; white-space: pre-wrap; }
 .tools { display: flex; gap: 10px; align-items: center; }
 body[data-view="chat"] { padding: 0 16px 12px; }
@@ -186,3 +200,35 @@ body[data-view="settings"] { padding: 0 24px 24px; }
 .req { padding: 3px 0; }
 .settings input[type="text"] { background: var(--ex-input-bg); color: var(--ex-input-fg); border: 1px solid var(--ex-input-border);
   padding: 4px 6px; font: inherit; max-width: 320px; border-radius: var(--ex-radius); }
+
+/* The coder's lead, reject reasons, checks, chat asks and diagrams */
+.lead { margin-top: 2px; }
+.graph.at-limit .line.a { opacity: 0.35; }
+.graph.at-limit .dot.pending { opacity: 0.5; }
+.reasons { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 4px 0 6px; }
+.reasons[hidden] { display: none; }
+.reasons.missing { outline: 1px solid var(--vscode-errorForeground); outline-offset: 3px; border-radius: 3px; }
+.reason { display: inline-flex; align-items: center; gap: 3px; font-size: 0.9em; cursor: pointer; }
+.checks { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+.checks .tag { margin-left: 0; cursor: help; }
+.asks { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 6px; }
+.small-btn { padding: 2px 8px; font-size: 0.9em; }
+.diagram { margin: 6px 0; overflow-x: auto; background: var(--vscode-editor-background); border-radius: 4px; padding: 6px; }
+.diagram svg { max-width: 100%; height: auto; }
+
+/* Timeline */
+.timeline { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
+.timeline .event { padding: 4px 6px; border-left: 2px solid var(--vscode-editorWidget-border, var(--vscode-panel-border)); }
+.timeline .event[data-sha] { cursor: pointer; }
+.timeline .event[data-sha]:hover { background: var(--vscode-list-hoverBackground); }
+.timeline .event .tag { margin-left: 0; margin-right: 4px; }
+
+/* The reply being written: a blinking caret after its last text. */
+.msg.streaming > :last-child::after { content: "▍"; margin-left: 2px; animation: caret 1s steps(1) infinite; opacity: .7; }
+@keyframes caret { 50% { opacity: 0; } }
+
+/* The engineer's own messages keep their line breaks (a quiz answer is option, confidence, why). */
+.msg.you { white-space: pre-wrap; }
+/* Review sits below the commit graph in the same view. */
+.review-pane { border-top: 1px solid var(--ex-border); margin-top: 10px; padding-top: 8px; }
+.review-pane:empty { display: none; }

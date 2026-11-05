@@ -39,11 +39,6 @@
         {
           "type": "webview",
           "id": "explain.commits",
-          "name": "Commits"
-        },
-        {
-          "type": "webview",
-          "id": "explain.review",
           "name": "Review"
         }
       ]
@@ -55,20 +50,10 @@
         "category": "Explain"
       },
       {
-        "command": "explain.gitInit",
-        "title": "Set Up Git and Explain in This Folder",
-        "category": "Explain"
-      },
-      {
         "command": "explain.start",
         "title": "Start a Feature",
         "category": "Explain",
         "icon": "$(add)"
-      },
-      {
-        "command": "explain.plan",
-        "title": "Choose a Plan for the Feature",
-        "category": "Explain"
       },
       {
         "command": "explain.discard",
@@ -139,6 +124,17 @@
         "title": "Settings",
         "category": "Explain",
         "icon": "$(gear)"
+      },
+      {
+        "command": "explain.askAboutSelection",
+        "title": "Ask the Explainer",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.reportProblem",
+        "title": "Report a Problem",
+        "category": "Explain",
+        "icon": "$(report)"
       }
     ],
     "configuration": {
@@ -153,17 +149,6 @@
           "type": "string",
           "default": "",
           "description": "Claude Code executable for the agents. Empty: `claude` from PATH."
-        },
-        "explain.agent": {
-          "type": "string",
-          "enum": [
-            "claude-code"
-          ],
-          "enumDescriptions": [
-            "Claude Code (the only one supported so far)"
-          ],
-          "default": "claude-code",
-          "description": "The agent tool that runs grill-me, the explainer and the coder."
         },
         "explain.coderModel": {
           "type": "string",
@@ -186,6 +171,58 @@
           ],
           "default": "default",
           "description": "Model for grill-me, the explainer and the quiz. default: whatever Claude Code is set to."
+        },
+        "explain.you.profile": {
+          "type": "string",
+          "enum": [
+            "student",
+            "domain-scientist",
+            "software-engineer",
+            "custom"
+          ],
+          "enumDescriptions": [
+            "Learning to code: detailed, assumes little",
+            "Research code: detailed on the code, at home in the science",
+            "Professional developer: brief, assumes a lot",
+            "Set detail and familiarity yourself"
+          ],
+          "default": "custom",
+          "description": "Who you are, so the explainer pitches its explanations at you. Picking one sets detail and familiarity."
+        },
+        "explain.you.about": {
+          "type": "string",
+          "default": "",
+          "description": "Anything else the explainer should know about you: your background, what you want from explanations."
+        },
+        "explain.explainer.detail": {
+          "type": "string",
+          "enum": [
+            "brief",
+            "standard",
+            "detailed"
+          ],
+          "default": "standard",
+          "description": "How much the explainer says per commit."
+        },
+        "explain.explainer.familiarity": {
+          "type": "string",
+          "enum": [
+            "new",
+            "familiar",
+            "expert"
+          ],
+          "enumDescriptions": [
+            "New to this codebase",
+            "Familiar with it",
+            "Know it well"
+          ],
+          "default": "familiar",
+          "description": "How well you know this codebase."
+        },
+        "explain.explainer.walkthrough": {
+          "type": "boolean",
+          "default": true,
+          "description": "Walk you through each commit as it comes up (the explanation is posted either way)."
         }
       }
     },
@@ -227,6 +264,11 @@
           "group": "1_feature@1"
         },
         {
+          "command": "explain.reportProblem",
+          "when": "view == explain.commits",
+          "group": "3_help@1"
+        },
+        {
           "command": "explain.selectFeature",
           "when": "view == explain.commits",
           "group": "1_feature@2"
@@ -258,22 +300,34 @@
         {
           "command": "explain.replyNote",
           "when": "false"
+        },
+        {
+          "command": "explain.askAboutSelection",
+          "when": "resourceScheme == explain-git"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "explain.askAboutSelection",
+          "when": "resourceScheme == explain-git",
+          "group": "navigation@1"
         }
       ]
     }
   },
   "scripts": {
-    "compile": "tsc --noEmit -p . && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
-    "package": "npm run compile && npm run bundle-core && vsce package --no-dependencies",
+    "compile": "tsc --noEmit -p . && node scripts/copy-mermaid.js && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
+    "package": "npm run compile && npm run bundle-core && vsce package --no-dependencies && node scripts/bundle-core.js --clean",
     "test": "esbuild test/events.test.ts --bundle --platform=node --outfile=out/events.test.js && node --test out/events.test.js",
     "bundle-core": "node scripts/bundle-core.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^2.26.0",
     "esbuild": "^0.21.0",
-    "typescript": "^5.4.0",
-    "@vscode/vsce": "^2.26.0"
+    "mermaid": "^11.4.1",
+    "typescript": "^5.4.0"
   },
   "repository": {
     "type": "git",

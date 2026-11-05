@@ -15,6 +15,8 @@ export const ALLOWED = [
   "Bash(explain explanation:*)",
   "Bash(explain interview:*)",
   "Bash(explain quiz:*)",
+  "Bash(explain test:*)",
+  "Bash(explain engineer:*)",
   "Bash(git show:*)",
   "Bash(git log:*)",
   "Bash(git diff:*)",
@@ -38,8 +40,10 @@ export const PLANNER_ALLOWED = [
   "Bash(git rev-parse:*)",
 ];
 
-/** Which agent the chat is talking to: grill-me while the feature is planned, the explainer once it is seeded. */
-export type Role = "planner" | "explainer";
+/** Which agent this is: the chat's grill-me while the feature is planned, the chat's explainer once it is seeded,
+ * or the writer: a second explainer session, never shown, that writes each new commit's explanation in the
+ * background so the chat's session is always free for the engineer. */
+export type Role = "planner" | "explainer" | "writer";
 
 import { Message, parseEvent } from "./events";
 
@@ -48,6 +52,8 @@ export { Message };
 /** How a message is sent. hidden: not shown as the engineer's line. quiet: the turn it starts is background work. */
 export type SendOptions = { hidden?: boolean; quiet?: boolean; label?: string };
 type Turn = { resolve: (text: string) => void; quiet: boolean; label: string };
+
+const DRAFT_MS = 80;
 
 export class Explainer {
   private proc?: ChildProcess;
@@ -58,10 +64,15 @@ export class Explainer {
   role: Role = "explainer";
   private changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
+  /** The reply being written right now (not saved); onDidDraft fires at most every DRAFT_MS while it grows. */
+  draft = "";
+  private drafted = new vscode.EventEmitter<void>();
+  readonly onDidDraft = this.drafted.event;
+  private draftTimer?: NodeJS.Timeout;
 
   constructor(
     private readonly state: vscode.Memento,
-    private readonly log: vscode.OutputChannel,
+    private readonly log: Pick<vscode.OutputChannel, "append" | "appendLine">,
   ) {}
 
   get running(): boolean {
@@ -77,13 +88,18 @@ export class Explainer {
     return this.waiting[0]?.label ?? "";
   }
 
+  /** The current session id, which names its transcript (the attestation's Signoff-Conversation-ID). */
+  get session(): string | undefined {
+    return this.feature ? this.state.get<string>(this.key("session")) : undefined;
+  }
+
   /** workspaceState keys for this agent's session and chat. The explainer's keep their old names. */
   private key(what: "session" | "chat", feature = this.feature, role = this.role): string {
-    return role === "planner" ? `explain.${what}.plan.${feature}` : `explain.${what}.${feature}`;
+    return role === "explainer" ? `explain.${what}.${feature}` : `explain.${what}.${role === "planner" ? "plan" : role}.${feature}`;
   }
 
   /** Starts (or resumes) the explainer, or grill-me, for `feature` in the main checkout. */
-  start(feature: string, cwd: string, role: Role = "explainer"): void {
+  start(feature: string, cwd: string, role: Role = "explainer", about = ""): void {
     if (this.proc && this.feature === feature && this.role === role) {
       return;
     }
@@ -102,12 +118,14 @@ export class Explainer {
       "--input-format", "stream-json",
       "--output-format", "stream-json",
       "--verbose",
+      "--include-partial-messages",
       "--permission-mode", "dontAsk",
       ...(explainerModel ? ["--model", explainerModel] : []),
       "--strict-mcp-config",
       "--tools", ...TOOLS,
       "--allowedTools", ...(role === "planner" ? PLANNER_ALLOWED : ALLOWED),
       ...(session ? ["--resume", session] : []),
+      ...(about ? ["--append-system-prompt", about] : []),
     ];
     this.log.appendLine(`starting: ${claude} ${args.join(" ")}`);
     const proc = spawn(claude, args, { cwd, env: process.env });
@@ -128,6 +146,8 @@ export class Explainer {
     } else if (role === "planner") {
       this.push({ role: "info", text: `Planning ${feature} with grill-me.` });
       this.write(`/grill-me ${feature}`, { label: "Starting the interview…" });
+    } else if (role === "writer") {
+      this.write(`/explain-review ${feature}`, { quiet: true, label: "Getting ready…" });
     } else {
       this.push({ role: "info", text: `Explainer started for ${feature}.` });
       this.write(`/explain-review ${feature}`, { quiet: true, label: "Getting ready…" });
@@ -138,6 +158,7 @@ export class Explainer {
     const proc = this.proc;
     this.proc = undefined;
     this.waiting.splice(0).forEach((turn) => turn.resolve(""));
+    this.draft = "";
     proc?.kill();
   }
 
@@ -190,10 +211,27 @@ export class Explainer {
       if (parsed.session && this.feature) {
         this.state.update(this.key("session"), parsed.session);
       }
-      const quiet = this.waiting[0]?.quiet ?? false;
+      // Background only while every message waiting on an answer is background: Claude Code folds a message sent
+      // mid-turn into that turn ("The user sent a new message while you were working"), so a quiz asked for during
+      // a quiet explaining turn is answered inside it and must show.
+      const quiet = this.waiting.length > 0 && this.waiting.every((turn) => turn.quiet);
+      if (parsed.delta !== undefined) {
+        if (!quiet) {
+          this.draft += parsed.delta;
+          this.draftTimer ??= setTimeout(() => {
+            this.draftTimer = undefined;
+            this.drafted.fire();
+          }, DRAFT_MS);
+        }
+        continue;
+      }
+      if (parsed.messages.some((m) => m.role === "explainer") || parsed.result !== undefined) {
+        this.draft = "";
+      }
       parsed.messages.forEach((m) => this.messages.push(quiet || m.role === "tool" ? { ...m, quiet: true } : m));
       if (parsed.result !== undefined) {
-        this.waiting.shift()?.resolve(parsed.result);
+        // One result ends the turn and every message folded into it.
+        this.waiting.splice(0).forEach((turn) => turn.resolve(parsed.result ?? ""));
       }
       if (parsed.messages.length || parsed.result !== undefined) {
         this.save();

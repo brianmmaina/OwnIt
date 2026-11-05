@@ -1,5 +1,5 @@
-// The three Explain sidebar views. The extension posts each view its whole state; this file draws it and posts
-// back what was clicked. No framework: the views are small, and the graph keeps its SVG nodes between updates
+// Explain's webviews: the Commits and Review sidebar views, the Explainer chat and Settings. The extension posts
+// each its whole state; this file draws it and posts back what was clicked. No framework: the views are small, and the graph keeps its SVG nodes between updates
 // so commits slide from A's lane to B's when approved and fade out when rejected.
 (function () {
   const vscode = acquireVsCodeApi();
@@ -8,15 +8,27 @@
   const post = (message) => vscode.postMessage(message);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
   const short = (sha) => (sha || "").slice(0, 7);
+  // [data-cmd] links and buttons run that explain.<name> command.
+  const commands = (root) => root.querySelectorAll("[data-cmd]").forEach((el) =>
+    el.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: el.dataset.cmd }); }));
+  // What Explain needs on this machine (the setup screen and Settings): a row each, with its fix and setup button.
+  const requirements = (list) => `${(list || []).map((r) => `<div class="req"><span class="${r.ok ? "green-text" : "error"}">${r.ok ? "✓" : "✕"}</span>
+      <b>${esc(r.name)}</b> <span class="muted small">${esc(r.detail)}</span>${r.ok ? "" : `<div class="small">${esc(r.fix)}</div>`}
+      ${!r.ok && r.install ? `<div class="actions"><button class="install" data-name="${esc(r.name)}" title="${esc(r.install)}">${esc(r.action || `Install ${r.name}`)}</button></div>` : ""}</div>`).join("")}
+    <div class="actions"><button class="secondary recheck">Check again</button></div>`;
+  const wireRequirements = (root) => {
+    root.querySelectorAll(".install").forEach((el) => el.addEventListener("click", () => post({ type: "install", name: el.dataset.name })));
+    root.querySelector(".recheck")?.addEventListener("click", () => post({ type: "recheck" }));
+  };
 
-  let lastJson = "";
+  const lastJson = {}; // per pane: the Commits view holds the graph ("main") and Review ("review")
   window.addEventListener("message", (event) => {
     const state = event.data;
+    const pane = state.pane || "main";
     const json = JSON.stringify(state);
-    if (json === lastJson) return; // the extension polls; redraw only on change, so typing is never interrupted
-    lastJson = json;
-    if (kind === "commits") drawCommits(state);
-    if (kind === "review") drawReview(state);
+    if (json === lastJson[pane]) return; // the extension polls; redraw only on change, so typing is never interrupted
+    lastJson[pane] = json;
+    if (kind === "commits") (pane === "review" ? review.drawReview : drawCommits)(state);
     if (kind === "chat") drawChat(state);
     if (kind === "settings") drawSettings(state);
   });
@@ -28,16 +40,6 @@
   const LANE = { b: 14, a: 34, ghost: 54 };
   const SVGNS = "http://www.w3.org/2000/svg";
   let graph;
-
-  function welcome(text) {
-    app.innerHTML = `<div class="welcome"><p>${text}</p>
-      <button data-cmd="start">Start a feature</button>
-      <button class="secondary" data-cmd="selectFeature">Select a feature</button>
-      <p class="muted">First time in this repository? <a href="#" data-cmd="init">Initialize it</a>.</p></div>`;
-    graph = undefined;
-    app.querySelectorAll("[data-cmd]").forEach((el) =>
-      el.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: el.dataset.cmd }); }));
-  }
 
   function drawCommits(state) {
     if (state.type === "noRepo") return noRepo(state);
@@ -68,12 +70,17 @@
       banner.querySelector('[data-act="allow"]')?.addEventListener("click", () => post({ type: "allow", rule: state.allowRule }));
     }
     const doomed = new Set(state.doomed || []);
+    const paused = s.progress.working_on && s.progress.working_on.kind === "paused";
+    const atLimit = !paused && s.window.unreviewed >= s.window.max;
+    app.querySelector(".graph").classList.toggle("at-limit", atLimit || paused);
     const waiting = s.pending.filter((r) => !r.verdict).length;
     app.querySelector(".summary").innerHTML =
       `<span class="feature">${esc(s.feature)}</span> <span class="muted">→ ${esc(s.target)}</span>` +
       `<span class="pill">${s.done ? "all approved" : `${waiting} to review`}</span>` +
       (s.progress.total ? `<div class="bar" title="${s.progress.on_b} of ${s.progress.total} plan steps on B"><span style="width:${Math.round(100 * s.progress.on_b / s.progress.total)}%"></span></div>
-        <div class="muted small">${s.progress.on_b} of ${s.progress.total} steps on B · ${working(s.progress.working_on)}</div>` : "");
+        <div class="muted small">${s.progress.on_b} of ${s.progress.total} steps on B · ${working(s.progress.working_on)}</div>` : "") +
+      `<div class="lead small ${atLimit ? "amber-text" : "muted"}" title="Commits with no verdict count toward the limit; a patched commit does not">Coder ${s.window.ahead} ahead of B · ${s.window.unreviewed} of ${s.window.max} unreviewed${atLimit ? " (limit reached)" : ""}</div>` +
+      (s.progress.skipped && s.progress.skipped.length ? `<div class="warn small">Skipped so far: ${s.progress.skipped.map((n) => `#${n}`).join(", ")} (later steps landed first)</div>` : "");
 
     // Newest first. Open rejects (not redone yet) sit on top of A's lane as ghosts.
     const items = [];
@@ -129,7 +136,7 @@
       if (item.ghost) {
         const e = item.ghost;
         return `<div class="row ghost-row" title="${esc(e.note)}"><span class="step">#${e.step}</span>
-          <span class="subject">rejected ${esc(e.sha)}</span><span class="tag red">redo pending</span></div>`;
+          <span class="subject">rejected ${esc(e.subject || e.sha)}</span>${e.reason ? `<span class="tag red">${esc(e.reason)}</span>` : ""}<span class="tag red">redo pending</span></div>`;
       }
       const r = item.row;
       const tags = [];
@@ -137,7 +144,7 @@
       if (r.commit === s.refs.a && s.refs.a !== s.refs.b) tags.push(`<span class="tag ref">A</span>`);
       if (r.resolves) tags.push(`<span class="tag">fixes ${esc(r.resolves)}</span>`);
       const replaced = resolvedBy.get(short(r.commit));
-      if (replaced) tags.push(`<span class="tag red" title="${esc(replaced.note)}">replaced ${esc(replaced.sha)}</span>`);
+      if (replaced) tags.push(`<span class="tag red" title="${esc(replaced.note)}">replaced ${esc(replaced.sha)}${replaced.reason ? ` (${esc(replaced.reason)})` : ""}</span>`);
       if (r.commit === next) tags.push(`<span class="tag blue">next</span>`);
       else if (!r.on_b && r.verdict === "patch") tags.push(`<span class="tag amber">patched</span>`);
       else if (!r.on_b && r.verdict === "approve") tags.push(`<span class="tag green">approved</span>`);
@@ -152,7 +159,7 @@
     const open = s.open;
     app.querySelector(".entries").innerHTML = open.length
       ? `<div class="heading">Open in scoping.md</div>` + open.map((e) =>
-          `<div class="entry ${e.kind}"><div><span class="tag ${e.kind === "steer" ? "" : e.kind === "reject" ? "red" : "amber"}">${esc(e.id)} ${e.kind}${e.step !== null ? ` #${e.step}` : ""}</span>
+          `<div class="entry ${e.kind}"><div><span class="tag ${e.kind === "steer" ? "" : e.kind === "reject" ? "red" : "amber"}">${esc(e.id)} ${e.kind}${e.step !== null ? ` #${e.step}` : ""}${e.reason ? ` · ${esc(e.reason)}` : ""}</span>
             ${progress(e, s)}</div><div class="note">${esc(e.note)}</div></div>`).join("")
       : "";
   }
@@ -181,13 +188,11 @@
           <span class="muted">${esc(state.folder)}</span></p>
         <p class="muted small">If this project is a repository inside a subfolder, open that folder instead
           (File &gt; Open Folder).</p>
-        <p class="small">Set up does it all in one go: <code>git init</code>, a first commit of the current files, then
-          Explain's own setup. Nothing is pushed.</p>
-        <div class="actions"><button data-cmd="gitInit">Set up and commit…</button></div></div>`
+        <p class="small">To start one here, run <code>git init</code> and make a first commit in the terminal, then
+          reload the window.</p></div>`
       : `<div class="form"><div class="heading">Open a folder</div>
         <p>Open the folder of a git repository (File &gt; Open Folder) to use Explain.</p></div>`;
-    app.querySelectorAll("[data-cmd]").forEach((el) =>
-      el.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: el.dataset.cmd }); }));
+    commands(app);
   }
 
   function startFlow(state) {
@@ -196,12 +201,20 @@
     const profile = state.profile || { configured: true, choices: [] };
     const stageTag = { planning: `<span class="tag blue">planning</span>`, coding: `<span class="tag amber">in review</span>`,
       done: `<span class="tag green">ready to sign off</span>` };
-    const cmd = () => app.querySelectorAll("[data-cmd]").forEach((el) =>
-      el.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: el.dataset.cmd }); }));
+    const cmd = () => commands(app);
     const back = state.current ? `<a href="#" class="cancel">Back to ${esc(state.current)}</a>` : "";
     const config = state.config || { initialized: true, target: {} };
     const missingBanner = (state.missing || []).length ? `<div class="banner missing"><div><b>Missing: ${state.missing.map((m) => esc(m.name)).join(", ")}</b>
-        <div class="small">${esc(state.missing[0].fix)}</div></div><div class="banner-actions"><button class="secondary" data-cmd="settings">Open Settings</button></div></div>` : "";
+        <div class="small">${esc(state.missing[0].fix)}</div></div><div class="banner-actions">${state.missing.some((m) => m.install) ? `<button data-cmd="installMissing">Install</button>` : ""}<button class="secondary" data-cmd="settings">Open Settings</button></div></div>` : "";
+
+    // First run: nothing starts until what Explain needs is there. One row per requirement, each with its fix.
+    if ((state.missing || []).length) {
+      app.innerHTML = `<div class="form"><div class="heading">Set up Explain</div>
+        <p class="muted small">Explain needs these on this machine. Each button runs its setup in a terminal you can watch.</p>
+        ${requirements(state.requirements)}</div>`;
+      wireRequirements(app);
+      return;
+    }
 
     if (!config.initialized) {
       app.innerHTML = `${missingBanner}<div class="form">
@@ -237,8 +250,8 @@
           ${p.id === pickedProfile ? "checked" : ""}><span><b>${esc(p.id)}</b><br><span class="muted">${esc(p.summary)}</span></span></label>`).join("");
       app.innerHTML = `<div class="form">
         <div class="heading">First time in this repository</div>
-        <p>Pick an interview profile. It decides what grill-me and the quiz push hardest on. Both always cover the same
-          four areas (mechanics, trade-offs, failure modes, ownership); the profile only changes the emphasis.
+        <p>Pick an interview profile. It decides what grill-me pushes hardest on while planning. It always covers the
+          same four areas (mechanics, trade-offs, failure modes, ownership); the profile only changes the emphasis.
           You choose once for this repository.</p>
         ${cards}
         <div class="actions"><button class="go">Use this profile</button></div>
@@ -325,15 +338,30 @@
           <input type="number" class="ahead" min="1" max="10" value="${s.max_unverified}"></label>
       </div>
       <div class="setting">
+        <label class="field"><span class="heading">Test command</span>
+          <span class="muted small">What the explainer runs at each commit, in a scratch copy of it. Empty: guessed
+            (npm, pnpm or yarn test, go test, cargo test, or pytest with the project's .venv).</span>
+          <input type="text" class="test-command" value="${esc(s.test_command || "")}" placeholder="guessed" spellcheck="false"></label>
+      </div>
+      <div class="setting">
         <div class="heading">Interview profile</div>
-        <p class="muted small">What grill-me and the approval quiz push hardest on.${profile.configured ? "" : " Not chosen yet."}</p>
+        <p class="muted small">What grill-me pushes hardest on while planning.${profile.configured ? "" : " Not chosen yet."}</p>
         ${profiles}
       </div>
       <div class="setting">
-        <div class="heading">Agent</div>
-        <label class="field"><span class="muted small">The tool that runs grill-me, the explainer and the coder.</span>
-          <select class="agent"><option value="claude-code" selected>Claude Code</option>
-            <option disabled>Codex (not supported yet)</option><option disabled>Gemini (not supported yet)</option></select></label>
+        <div class="heading">You and the explainer</div>
+        <p class="muted small">Saved for you in VS Code, for every repository. The explainer pitches what it says at this.</p>
+        <div class="you-profiles">${Object.entries(state.profiles || {}).map(([id, p]) => `<label class="reason"><input type="radio" name="you-profile" value="${id}" ${state.you.profile === id ? "checked" : ""}> ${esc(p.label)}</label>`).join("")}</div>
+        <label class="field"><span class="muted small">How much detail</span><select class="you-detail">
+          ${["brief", "standard", "detailed"].map((v) => `<option value="${v}" ${state.you.detail === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+        <label class="field"><span class="muted small">How well you know this codebase</span><select class="you-familiarity">
+          ${[["new", "new to it"], ["familiar", "familiar"], ["expert", "know it well"]].map(([v, l]) => `<option value="${v}" ${state.you.familiarity === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="field"><span class="muted small">About you (optional): background, what you want from explanations</span>
+          <textarea class="you-about" rows="2" placeholder="PhD student in ecology; comfortable with Python, new to testing.">${esc(state.you.about)}</textarea></label>
+        <label class="reason"><input type="checkbox" class="you-walkthrough" ${state.you.walkthrough ? "checked" : ""}> Walk me through each commit as it comes up</label>
+      </div>
+      <div class="setting">
+        <div class="heading">Claude Code</div>
         <label class="field"><span class="muted small">Coder model</span><select class="coder-model">${modelOptions(state.agent.coderModel)}</select></label>
         <label class="field"><span class="muted small">grill-me, explainer and quiz model</span><select class="explainer-model">${modelOptions(state.agent.explainerModel)}</select></label>
         <label class="field"><span class="muted small">Claude Code command (empty: <code>claude</code> from PATH)</span>
@@ -341,9 +369,7 @@
       </div>
       <div class="setting">
         <div class="heading">Requirements</div>
-        ${(state.requirements || []).map((r) => `<div class="req"><span class="${r.ok ? "green-text" : "error"}">${r.ok ? "✓" : "✕"}</span>
-          <b>${esc(r.name)}</b> <span class="muted small">${esc(r.detail)}</span>${r.ok ? "" : `<div class="small">${esc(r.fix)}</div>`}</div>`).join("")}
-        <div class="actions"><button class="secondary recheck">Check again</button></div>
+        ${requirements(state.requirements)}
       </div>
       <div class="actions"><button class="save">Save</button></div>
       <p class="error-text save-error" hidden></p>
@@ -358,14 +384,29 @@
         return;
       }
       post({ type: "save", integration_branch: app.querySelector(".branch").value, max_unverified: ahead,
+        test_command: app.querySelector(".test-command").value.trim(),
         profile: app.querySelector('input[name="profile"]:checked')?.value, currentProfile: profile.configured ? profile.id : null,
-        agent: app.querySelector(".agent").value, coderModel: app.querySelector(".coder-model").value,
-        explainerModel: app.querySelector(".explainer-model").value, command: app.querySelector(".command").value.trim() });
+        coderModel: app.querySelector(".coder-model").value,
+        explainerModel: app.querySelector(".explainer-model").value, command: app.querySelector(".command").value.trim(),
+        you: { profile: app.querySelector('input[name="you-profile"]:checked')?.value || "custom",
+          detail: app.querySelector(".you-detail").value, familiarity: app.querySelector(".you-familiarity").value,
+          about: app.querySelector(".you-about").value.trim(), walkthrough: app.querySelector(".you-walkthrough").checked } });
     });
-    app.querySelector(".recheck").addEventListener("click", () => post({ type: "recheck" }));
+    wireRequirements(app);
+    // Picking a profile fills in its detail and familiarity; they can still be changed (that makes it "custom").
+    app.querySelectorAll('input[name="you-profile"]').forEach((el) => el.addEventListener("change", () => {
+      const preset = (state.profiles || {})[el.value];
+      if (preset && el.value !== "custom") {
+        app.querySelector(".you-detail").value = preset.detail;
+        app.querySelector(".you-familiarity").value = preset.familiarity;
+      }
+    }));
+    app.querySelectorAll(".you-detail, .you-familiarity").forEach((el) => el.addEventListener("change", () => {
+      const custom = app.querySelector('input[name="you-profile"][value="custom"]');
+      if (custom) custom.checked = true;
+    }));
     app.querySelector(".open-config").addEventListener("click", (e) => { e.preventDefault(); post({ type: "openConfig" }); });
-    app.querySelectorAll("[data-cmd]").forEach((el) =>
-      el.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: el.dataset.cmd }); }));
+    commands(app);
   }
 
   // Planning: grill-me is interviewing in the chat; once it saved a draft plan, the engineer approves it here (Gate 2).
@@ -398,14 +439,14 @@
       e.target.disabled = true;
       post({ type: "finishInterview" });
     });
-    app.querySelectorAll("[data-cmd]").forEach((el) =>
-      el.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: el.dataset.cmd }); }));
+    commands(app);
   }
 
   function working(w) {
     if (!w) return "every step written";
     if (w.kind === "fix") return `coder fixing ${esc(w.entry.id)} (${w.entry.kind} of #${w.entry.step})`;
     if (w.kind === "waiting") return "coder waiting for your review";
+    if (w.kind === "paused") return `coder paused: the redo of #${w.entry.step} awaits your review`;
     return `coder on #${w.number} ${esc(w.title)}`;
   }
 
@@ -432,31 +473,41 @@
     node.style.cy = `${y}px`;
   }
 
-  // --- Review: the selected commit --------------------------------------------------------------------
+  // --- Review: the selected commit, drawn below the graph in the same view (its own #review root) ------------
+  const review = (() => {
+  const app = document.getElementById("review") || document.getElementById("app");
+  // (section start) --------------------------------------------------------------------
 
   let draft = null; // {action, sha, text} while a patch or reject note is being typed
   let lastDraftId = 0; // the last note drafted in the chat that was put into the box
 
+  let showTimeline = false; // the Review view's Timeline tab (per view, not saved)
+
   function drawReview(state) {
     reviewKeys = null;
+    lastReview = state;
+    if (showTimeline && state.timeline && state.type !== "empty") return drawTimeline(state);
     if (state.type === "empty") {
-      app.innerHTML = `<p class="muted pad">Start or select a feature in Commits.</p>`;
+      app.innerHTML = ""; // nothing to review yet: the pane hides
       return;
     }
     if (state.type === "idle") {
       const w = state.progress && state.progress.working_on;
       const now = state.coder ? "The coder is waiting on a permission prompt: answer it in its terminal."
         : w && w.kind === "fix" ? `The coder is fixing ${esc(w.entry.id)}: "${esc(w.entry.note)}". Its fix will show up here.`
+        : w && w.kind === "paused" ? `The coder is paused until the redo of #${w.entry.step} is approved. It will show up here.`
         : w && w.kind === "step" ? `The coder is writing step #${w.number}, ${esc(w.title)}. It will show up here when it is committed.`
         : "The coder is working; new commits show up here.";
-      app.innerHTML = `<div class="head"><div class="title">Nothing to review yet</div></div><p class="pad">${now}</p>`;
+      app.innerHTML = `<div class="head"><div class="title">Nothing to review yet</div></div><p class="pad">${now}</p>
+        ${state.timeline && state.timeline.length ? `<p class="muted small"><a href="#" class="timeline-link">See the timeline</a></p>` : ""}`;
+      app.querySelector(".timeline-link")?.addEventListener("click", (e) => { e.preventDefault(); showTimeline = true; drawReview(state); });
       return;
     }
     if (state.type === "signoff") return drawSignoff(state);
     const { show, row, html, isNext, position, total, entry, drops } = state;
     if (state.draft && state.draft.id !== lastDraftId) {
       lastDraftId = state.draft.id;
-      draft = { action: state.draft.action, sha: state.draft.sha, text: state.draft.text };
+      draft = { action: state.draft.action, sha: state.draft.sha, text: state.draft.text, reason: state.draft.reason };
     }
     const verdictLine = row.on_b ? "on B"
       : row.verdict === "approve" ? "approved; B moves once the earlier patch is fixed"
@@ -476,20 +527,24 @@
         <button data-act="approve" ${locked ? "disabled" : ""} title="${unread ? "Read every file first" : "Starts the quiz"}">✓ Approve</button>
         <button class="secondary" data-act="patch">✎ Patch</button>
         <button class="secondary danger" data-act="reject">✕ Reject</button></div>
-        <div class="note-box" hidden><div class="drops warn" hidden></div><textarea rows="3"></textarea>
+        <div class="note-box" hidden><div class="drops warn" hidden></div>
+        <div class="reasons" hidden><span class="muted small">Why?</span>${REASONS.map(([id, label]) => `<label class="reason"><input type="radio" name="reason" value="${id}"> ${label}</label>`).join("")}
+          <a href="#" class="help-reject small">Help me say why</a></div>
+        <textarea rows="3"></textarea>
         <div class="actions"><button data-act="send"></button><button class="secondary" data-act="cancel">Cancel</button></div></div>` : "";
     const closed = new Set([...app.querySelectorAll("details:not([open]) summary")].map((el) => el.firstChild?.textContent?.trim()));
     app.innerHTML = `<div class="sticky">
       <div class="head">
         ${position ? `<div class="progress">Commit ${position} of ${total} to review</div>` : ""}
         <div class="title">#${show.step ?? "?"} ${esc(show.title || show.subject)}</div>
-        <div class="muted" title="${esc(show.subject)}">${short(show.commit)}${show.resolves ? ` · fixes ${esc(show.resolves)}` : ""} · ${verdictLine} · <a href="#" class="walk">walk me through it</a> · <a href="#" class="try" title="Opens a terminal on a separate copy of the code at this commit, to run it or its tests">test this code</a></div>
+        <div class="muted" title="${esc(show.subject)}">${short(show.commit)}${show.resolves ? ` · fixes ${esc(show.resolves)}` : ""} · ${verdictLine} · <a href="#" class="walk">walk me through it</a> · <a href="#" class="timeline-link">timeline</a> · <a href="#" class="try" title="Opens a terminal on a separate copy of the code at this commit, to run it or its tests">test this code</a></div>
       </div>
-      ${entry ? `<div class="asked"><span class="tag ${entry.kind === "reject" ? "red" : "amber"}">${esc(entry.id)} ${entry.kind}</span> You asked: ${esc(entry.note)}</div>` : ""}
+      ${checks(show)}
+      ${entry ? `<div class="asked"><span class="tag ${entry.kind === "reject" ? "red" : "amber"}">${esc(entry.id)} ${entry.kind}${entry.reason ? ` · ${esc(entry.reason)}` : ""}</span> You asked: ${esc(entry.note)}${show.replaces ? ` · <a href="#" class="compare">compare with the rejected version</a>` : ""}</div>` : ""}
       ${actions}${gate}${isNext ? `<div class="keys muted">A approve · P patch · R reject · J/K files · Enter open</div>` : ""}</div>
       <p class="muted small">${html ? "The explainer explains this commit in the chat on the right." : "The explainer is writing this explanation…"}
         <a href="#" class="show-chat">Show in chat</a></p>
-      <details open><summary>Files <a href="#" class="open-all">open all</a></summary>
+      <details open><summary>Files <span class="muted small">${show.files.length - unread} of ${show.files.length} read</span> <a href="#" class="open-all">open all</a></summary>
         ${show.files.map((f) => `<div class="file" data-path="${esc(f.path)}"><span class="read-mark ${read.has(f.path) ? "green-text" : "muted"}" title="${read.has(f.path) ? "Read to the end" : "Not read to the end yet"}">${read.has(f.path) ? "✓" : "○"}</span><span class="fname">${esc(f.path)}</span>
           <span class="muted">${f.status === "modified" ? "" : f.status} <span class="add">+${f.added}</span> <span class="del">−${f.removed}</span></span>
           ${outside.includes(f.path) ? `<span class="tag red" title="Not in the step's touches">outside step</span>` : ""}</div>`).join("")}
@@ -511,13 +566,15 @@
     app.querySelectorAll("details summary").forEach((el) => closed.has(el.firstChild?.textContent?.trim()) && el.parentElement.removeAttribute("open"));
     app.querySelectorAll(".file").forEach((el) => el.addEventListener("click", () => post({ type: "openFile", path: el.dataset.path })));
     app.querySelector(".walk")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "walk", sha: show.commit }); });
+    app.querySelector(".timeline-link")?.addEventListener("click", (e) => { e.preventDefault(); showTimeline = true; drawReview(state); });
     app.querySelector(".try")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "tryCode", sha: show.commit }); });
     app.querySelector(".show-chat")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "jumpTo", sha: show.commit }); });
     app.querySelector(".open-all")?.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); post({ type: "openAll" }); });
     const box = app.querySelector(".note-box");
     const area = box?.querySelector("textarea");
     const openBox = (action) => {
-      draft = { action, sha: show.commit, text: draft?.sha === show.commit && draft.action === action ? draft.text : "" };
+      const same = draft?.sha === show.commit && draft.action === action;
+      draft = { action, sha: show.commit, text: same ? draft.text : "", reason: same ? draft.reason : undefined };
       box.hidden = false;
       area.value = draft.text;
       area.placeholder = action === "patch" ? "What should the coder change? The commit stays." : "Why? This commit and everything after it are redone.";
@@ -529,6 +586,11 @@
         ? `Rejecting also drops ${later.map((d) => `#${d.step} ${short(d.commit)}`).join(", ")}: they came after this one and are redone too.`
         : "";
       post({ type: "preview", shas: action === "reject" ? [show.commit, ...later.map((d) => d.commit)] : [] });
+      box.querySelector(".reasons").hidden = action !== "reject";
+      if (action === "reject" && draft.reason) {
+        const radio = box.querySelector(`input[name="reason"][value="${draft.reason}"]`);
+        if (radio) radio.checked = true;
+      }
       area.focus();
     };
     app.querySelectorAll("[data-act]").forEach((el) => el.addEventListener("click", () => {
@@ -537,15 +599,43 @@
       else if (act === "patch" || act === "reject") openBox(act);
       else if (act === "cancel") { draft = null; box.hidden = true; post({ type: "preview", shas: [] }); }
       else if (act === "send" && area.value.trim()) {
-        post({ type: "verdict", sha: show.commit, action: draft.action, note: area.value.trim() });
+        const reason = box.querySelector('input[name="reason"]:checked')?.value;
+        if (draft.action === "reject" && !reason) {
+          box.querySelector(".reasons").classList.add("missing");
+          return;
+        }
+        post({ type: "verdict", sha: show.commit, action: draft.action, note: area.value.trim(), reason });
         draft = null;
       }
     }));
     area?.addEventListener("input", () => draft && (draft.text = area.value));
+    box?.querySelectorAll('input[name="reason"]').forEach((el) => el.addEventListener("change", () => {
+      if (draft) draft.reason = el.value;
+      box.querySelector(".reasons").classList.remove("missing");
+    }));
+    box?.querySelector(".help-reject")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "helpReject", sha: show.commit }); });
+    app.querySelector(".compare")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "compareRejected" }); });
     app.querySelector(".cancel-quiz")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "cancelQuiz" }); });
     reviewKeys = { show, isNext, openBox, locked };
     markFile();
     if (draft && draft.sha === show.commit && box) openBox(draft.action); // keep a half-typed note across refreshes
+  }
+
+  // Every verdict in order: what was approved, patched and fixed, rejected and redone, steered, and the interview.
+  let lastReview = null;
+  const EVENT_CLASS = { approve: "green", fix: "green", patch: "amber", reject: "red", pending: "blue", steer: "", interview: "green" };
+  const EVENT_LABEL = { approve: "approved", fix: "fix", patch: "patched", reject: "rejected", pending: "to review", steer: "steer", interview: "interview" };
+  function drawTimeline(state) {
+    app.innerHTML = `<div class="head"><div class="title">Timeline</div>
+      <div class="muted small">Every verdict so far, oldest first. <a href="#" class="back">Back to the commit</a></div></div>
+      <ol class="timeline">${state.timeline.map((e) => `<li class="event ${e.kind}" ${e.sha ? `data-sha="${e.sha}"` : ""}>
+        <span class="tag ${EVENT_CLASS[e.kind]}">${EVENT_LABEL[e.kind]}</span> <span>${esc(e.text)}</span></li>`).join("")
+        || `<li class="muted">Nothing reviewed yet.</li>`}</ol>`;
+    app.querySelector(".back").addEventListener("click", (ev) => { ev.preventDefault(); showTimeline = false; drawReview(lastReview); });
+    app.querySelectorAll(".event[data-sha]").forEach((el) => el.addEventListener("click", () => {
+      showTimeline = false;
+      post({ type: "select", sha: el.dataset.sha });
+    }));
   }
 
   // Keyboard review: A / P / R act on the commit up for review, J / K move through its files, Enter opens one.
@@ -557,7 +647,7 @@
     files.forEach((el, i) => el.classList.toggle("focused", i === fileIndex));
     files[fileIndex]?.scrollIntoView({ block: "nearest" });
   }
-  if (kind === "review") {
+  if (kind === "commits") {
     document.addEventListener("keydown", (e) => {
       if (!reviewKeys || e.metaKey || e.ctrlKey || e.altKey || e.target.closest("textarea, input")) return;
       const key = e.key.toLowerCase();
@@ -587,10 +677,25 @@
         ${iv && !iv.current ? `<p class="muted">An earlier interview is out of date: commits were approved after it.</p>` : ""}`;
     }
     app.innerHTML = `<div class="head"><div class="title">All approved</div><div class="muted">Every plan step is on B.</div></div>${body}
-      <p class="muted small"><a href="#" class="try">Test the approved code</a>: a terminal on a separate copy of B, to run it before you attest.</p>`;
+      <p class="muted small"><a href="#" class="try">Test the approved code</a>: a terminal on a separate copy of B, to run it before you attest. · <a href="#" class="timeline-link">Timeline</a></p>`;
+    app.querySelector(".timeline-link")?.addEventListener("click", (e) => { e.preventDefault(); showTimeline = true; drawReview(state); });
     app.querySelector(".try")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "tryCode", sha: null }); });
     app.querySelector('[data-act="attest"]')?.addEventListener("click", () => post({ type: "attest" }));
     app.querySelector('[data-act="retake"]')?.addEventListener("click", () => post({ type: "send", text: "Ready to sign off." }));
+  }
+
+  const REASONS = [["misread-plan", "misread the plan"], ["approach", "wrong approach"], ["bug", "bug"],
+    ["scope", "out of scope"], ["quality", "quality"], ["other", "other"]];
+
+  // Tests run at this commit (explain test) and the explainer's acceptance check, as two chips.
+  function checks(show) {
+    const out = [];
+    const t = show.tests_run;
+    if (t) out.push(t.ran === false ? `<span class="tag amber" title="${esc(t.tail)}">tests could not run</span>`
+      : `<span class="tag ${t.passed ? "green" : "red"}" title="${esc(t.command)}\n\n${esc(t.tail)}">tests ${t.passed ? "passed" : "failed"} (${t.seconds} s)</span>`);
+    const a = show.acceptance;
+    if (a) out.push(`<span class="tag ${a.verdict === "met" ? "green" : a.verdict === "not met" ? "red" : "amber"}" title="${esc(a.text)}">acceptance ${esc(a.verdict)}</span>`);
+    return out.length ? `<div class="checks">${out.join("")}</div>` : "";
   }
 
   function groupBy(items, key) {
@@ -603,6 +708,9 @@
     return numbers && numbers.length ? numbers.map((n) => `#${n}`).join(", ") : "nothing";
   }
 
+  return { drawReview };
+  })();
+
   // --- Explainer chat --------------------------------------------------------------------------------
 
   let chat;
@@ -611,13 +719,20 @@
 
   function drawChat(state) {
     if (state.type === "jump") return jumpTo(state.sha);
+    if (state.type === "draft") return drawDraft(state.html);
     if (!chat) {
       app.innerHTML = `<div class="chat"><div class="log"></div>
         <div class="status"><span class="muted activity"></span>
         <span class="tools"><label class="toggle muted"><input type="checkbox"> Show activity</label>
         <a href="#" class="restart" title="Start a fresh explainer session">Restart</a></span></div>
+        <div class="asks"><button class="secondary small-btn" data-ask="where">Where are we?</button>
+          <button class="secondary small-btn" data-ask="run">Show me how it runs</button>
+          <button class="secondary small-btn" data-say="Say that more simply.">Simpler</button>
+          <button class="secondary small-btn" data-say="Go on.">Go on</button></div>
         <div class="composer"><textarea rows="2" placeholder="Ask, or answer the question"></textarea>
         <button>Send</button></div></div>`;
+      app.querySelectorAll("[data-ask]").forEach((el) => el.addEventListener("click", () => post({ type: "ask", kind: el.dataset.ask })));
+      app.querySelectorAll("[data-say]").forEach((el) => el.addEventListener("click", () => post({ type: "send", text: el.dataset.say })));
       chat = { log: app.querySelector(".log"), activity: app.querySelector(".activity"), area: app.querySelector("textarea") };
       const send = () => {
         const text = chat.area.value.trim();
@@ -651,44 +766,159 @@
       return `<div class="msg ${m.role}">${esc(m.text)}</div>`;
     }).join("");
     chat.log.querySelectorAll(".msg.explainer").forEach(linkify);
-    chat.log.querySelectorAll("code.language-patch, code.language-reject").forEach((code) => {
-      const action = code.className.includes("reject") ? "reject" : "patch";
-      const text = code.textContent.trim();
-      const card = document.createElement("div");
-      card.className = "draft-card";
-      card.innerHTML = `<div class="muted">Suggested ${action} note</div><div class="draft-text"></div>
-        <button class="secondary">Use as ${action} note</button>`;
-      card.querySelector(".draft-text").textContent = text;
-      card.querySelector("button").addEventListener("click", () => post({ type: "draft", action, text }));
-      (code.closest("pre") || code).replaceWith(card);
-    });
-    // Multiple-choice questions (A) … D) lines in a fenced block, see explain-review "Approval quiz") become buttons
-    // on the latest message; on older ones they stay as plain text.
-    const bubbles = [...chat.log.querySelectorAll(".msg.explainer")];
-    bubbles.forEach((bubble, i) => bubble.querySelectorAll("pre").forEach((pre) => {
-      const lines = pre.textContent.trim().split(/\n/).map((l) => l.trim()).filter(Boolean);
-      if (lines.length < 2 || !lines.every((l) => /^[A-F]\)\s+\S/.test(l))) return;
-      const box = document.createElement("div");
-      box.className = "options";
-      lines.forEach((line) => {
-        const button = document.createElement("button");
-        button.className = "secondary option";
-        button.textContent = line;
-        button.disabled = i !== bubbles.length - 1 || state.busy;
-        button.addEventListener("click", () => post({ type: "send", text: line }));
-        box.append(button);
-      });
-      pre.replaceWith(box);
-    }));
+    drawDiagrams(chat.log);
+    // Buttons work on the newest message only, and only until the engineer answers it: a finished message is
+    // complete, so its quiz can be answered while the explainer is still busy with something else.
+    const last = [...chat.log.querySelectorAll(".msg:not(.divider):not(.tool)")].pop();
+    chat.log.querySelectorAll(".msg.explainer").forEach((bubble) => cards(bubble, state, bubble === last));
     chat.activity.innerHTML = !state.running ? "Not running. Send a message to start it."
       : state.busy ? `<span class="spinner" aria-hidden="true"></span>${esc(state.activity || "Thinking…")}` : "";
-    if (state.running && state.busy && !state.messages.some((m) => m.role === "explainer" && !m.quiet)) {
+    if (state.draft) drawDraft(state.draft, false);
+    else if (state.running && state.busy && !state.messages.some((m) => m.role === "explainer" && !m.quiet)) {
       const wait = document.createElement("div");
       wait.className = "msg explainer loading";
       wait.innerHTML = `<span class="spinner" aria-hidden="true"></span>${esc(state.activity || "Getting ready…")}`;
       chat.log.append(wait);
     }
     if (atBottom) chat.log.scrollTop = chat.log.scrollHeight;
+  }
+
+  // --- Chat cards: fenced blocks in the explainer's messages that the chat draws as UI (explain-review "Chat cards").
+
+  const revealed = new Set(); // check questions the engineer opened, by text, so a redraw keeps them open
+  function cards(bubble, state, live) {
+    const block = (lang, fn) => bubble.querySelectorAll(`code.language-${lang}`).forEach((code) => {
+      const el = fn(code.textContent.trim());
+      (code.closest("pre") || code).replaceWith(el);
+      linkify(el);
+    });
+    const card = (cls, label, body) => {
+      const el = document.createElement("div");
+      el.className = `card ${cls}`;
+      el.innerHTML = `${label ? `<div class="card-label">${esc(label)}</div>` : ""}${body}`;
+      return el;
+    };
+    const lines = (text) => text.split(/\n/).map((l) => l.trim()).filter(Boolean);
+    ["patch", "reject"].forEach((action) => block(action, (text) => {
+      const reasonLine = /^Reason:\s*([a-z-]+)\s*\n?/i.exec(text); // "Reason: approach" picks the reject's reason
+      const reason = reasonLine ? reasonLine[1].toLowerCase() : undefined;
+      const note = reasonLine ? text.slice(reasonLine[0].length).trim() : text;
+      const el = card(`draft-card ${action}`, `Suggested ${action} note${reason ? ` · reason: ${reason}` : ""}`,
+        `<div class="draft-text">${esc(note)}</div><button class="secondary">Use as ${action} note</button>`);
+      el.querySelector("button").addEventListener("click", () => post({ type: "draft", action, text: note, reason }));
+      return el;
+    }));
+    block("choices", (text) => {
+      const el = card("choices", "", "");
+      lines(text).forEach((line) => {
+        const b = document.createElement("button");
+        b.className = "secondary small-btn";
+        b.textContent = line;
+        b.disabled = !live;
+        b.addEventListener("click", () => post({ type: "send", text: line }));
+        el.append(b);
+      });
+      return el;
+    });
+    block("trace", (text) => card("trace", "How it runs", `<ol>${lines(text).map((l) => `<li>${esc(l)}</li>`).join("")}</ol>`));
+    block("risk", (text) => card("callout risk", "What could break", `<div>${esc(text)}</div>`));
+    block("tested", (text) => card("callout tested", "What was tested", `<div>${esc(text)}</div>`));
+    block("predict", (text) => card("callout predict", "Before you look: your guess", `<div>${esc(text)}</div>`));
+    block("check", (text) => {
+      const reading = state.reading;
+      const ready = !reading || reading.read >= reading.total;
+      const open = revealed.has(text);
+      const el = card("callout check", "Check your understanding", open ? `<div>${esc(text)}</div>`
+        : `<button class="secondary small-btn" ${ready ? "" : "disabled"}>${ready ? "Show the question"
+          : `Read every file first (${reading.read} of ${reading.total})`}</button>`);
+      el.querySelector("button")?.addEventListener("click", () => { revealed.add(text); drawChat(chat.state); });
+      return el;
+    });
+    // A quiz question: a fenced block of A) … D) lines. On the latest message it becomes a card: pick an option,
+    // say how sure you are and (optionally) why, or say you don't know.
+    bubble.querySelectorAll("pre").forEach((pre) => {
+      const options = lines(pre.textContent);
+      if (options.length < 2 || !options.every((l) => /^[A-F]\)\s+\S/.test(l))) return;
+      pre.replaceWith(quiz(options, live));
+    });
+  }
+
+  const SURE = ["Guess", "Fairly sure", "Sure"];
+  function quiz(options, live) {
+    const el = document.createElement("div");
+    el.className = "card quiz";
+    el.innerHTML = `<div class="options">${options.map((o, i) => `<button class="secondary option" data-i="${i}" ${live ? "" : "disabled"}>${esc(o)}</button>`).join("")}</div>
+      ${live ? `<div class="answer" hidden>
+        <div class="sure">${SURE.map((l) => `<button class="secondary small-btn" data-sure="${l}">${l}</button>`).join("")}</div>
+        <textarea rows="2" placeholder="Why you picked it (optional)"></textarea>
+        <div class="actions"><button class="send" disabled>Answer</button></div></div>
+      <a href="#" class="dont-know">I don't know</a>` : ""}`;
+    if (!live) return el;
+    let pick, sure;
+    const answer = el.querySelector(".answer");
+    const send = el.querySelector(".send");
+    const ready = () => { send.disabled = pick === undefined || !sure; };
+    el.querySelectorAll(".option").forEach((b) => b.addEventListener("click", () => {
+      el.querySelectorAll(".option").forEach((o) => o.classList.toggle("picked", o === b));
+      pick = options[Number(b.dataset.i)];
+      answer.hidden = false;
+      ready();
+    }));
+    el.querySelectorAll("[data-sure]").forEach((b) => b.addEventListener("click", () => {
+      el.querySelectorAll("[data-sure]").forEach((o) => o.classList.toggle("picked", o === b));
+      sure = b.dataset.sure;
+      ready();
+    }));
+    send.addEventListener("click", () => {
+      const why = el.querySelector("textarea").value.trim();
+      post({ type: "send", text: `${pick}\nConfidence: ${sure.toLowerCase()}${why ? `\nWhy: ${why}` : ""}` });
+    });
+    el.querySelector(".dont-know").addEventListener("click", (e) => { e.preventDefault(); post({ type: "send", text: "I don't know." }); });
+    return el;
+  }
+
+  // The reply being written: one bubble at the end of the log, replaced as text arrives, gone when the message lands.
+  function drawDraft(html, scroll = true) {
+    if (!chat) return;
+    const atBottom = chat.log.scrollHeight - chat.log.scrollTop - chat.log.clientHeight < 40;
+    let bubble = chat.log.querySelector(".msg.streaming");
+    if (!html) return bubble?.remove();
+    chat.log.querySelector(".msg.loading")?.remove();
+    if (!bubble) {
+      bubble = document.createElement("div");
+      bubble.className = "msg explainer markdown streaming";
+      chat.log.append(bubble);
+    }
+    bubble.innerHTML = html;
+    if (scroll && atBottom) chat.log.scrollTop = chat.log.scrollHeight;
+  }
+
+  // ```mermaid blocks from the explainer become diagrams (mermaid is loaded on the chat page only). Each source is
+  // rendered once and cached, since the chat is redrawn on every change; a block that fails stays as code.
+  const diagrams = new Map();
+  let diagramCount = 0;
+  function drawDiagrams(root) {
+    if (!window.mermaid) return;
+    if (!drawDiagrams.ready) {
+      const dark = document.body.classList.contains("vscode-dark") || document.body.classList.contains("vscode-high-contrast");
+      window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "default" });
+      drawDiagrams.ready = true;
+    }
+    root.querySelectorAll("code.language-mermaid").forEach((code) => {
+      const source = code.textContent;
+      const box = document.createElement("div");
+      box.className = "diagram";
+      (code.closest("pre") || code).replaceWith(box);
+      const cached = diagrams.get(source);
+      if (cached) {
+        box.innerHTML = cached;
+        return;
+      }
+      box.textContent = "Drawing the diagram…";
+      window.mermaid.render(`diagram-${++diagramCount}`, source)
+        .then(({ svg }) => { diagrams.set(source, svg); box.innerHTML = svg; })
+        .catch(() => { box.innerHTML = `<pre><code>${esc(source)}</code></pre>`; });
+    });
   }
 
   // Scroll to the latest explanation of a commit (its divider on top) and flash it.

@@ -34,3 +34,9 @@ test("failed tool results and denials are shown, the turn's result is returned",
   assert.equal(end.result, "done");
   assert.deepEqual(end.messages, []);
 });
+
+test("partial text arrives as deltas; other stream events are ignored", () => {
+  const delta = { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Expl" } } };
+  assert.deepEqual(parseEvent(delta), { messages: [], delta: "Expl" });
+  assert.deepEqual(parseEvent({ type: "stream_event", event: { type: "message_start" } }), { messages: [] });
+});

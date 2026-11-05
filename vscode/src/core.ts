@@ -10,44 +10,114 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 export type Core = { python: string; pythonPath: string; bin: string } | null;
-export type Requirement = { name: string; ok: boolean; detail: string; fix: string };
+/** install: a shell command that installs it (run in a terminal after the engineer clicks Install), when we know one. */
+export type Requirement = { name: string; ok: boolean; detail: string; fix: string; install?: string; action?: string };
 
 let requirements: Requirement[] = [];
+
+/** A command's output (stdout, else stderr), or null when it fails. */
+function output(cmd: string, args: string[]): Promise<string | null> {
+  return new Promise((resolve) => {
+    // A bare name on Windows may be a .cmd shim (npm installs claude that way), which only a shell can run.
+    const shell = process.platform === "win32" && !/[\\/]/.test(cmd);
+    execFile(cmd, args, { timeout: 15000, shell }, (err, stdout, stderr) =>
+      resolve(err ? null : String(stdout).trim() || String(stderr).trim()));
+  });
+}
 
 /** The last requirements check, for the settings page and the sidebar. */
 export function checked(): Requirement[] {
   return requirements;
 }
 
-function version(cmd: string, args: string[]): Promise<string | null> {
-  return new Promise((resolve) => {
-    // A bare name on Windows may be a .cmd shim (npm installs claude that way), which only a shell can run.
-    const shell = process.platform === "win32" && !/[\\/]/.test(cmd);
-    execFile(cmd, args, { timeout: 15000, shell }, (err, stdout, stderr) => {
-      resolve(err ? null : (String(stdout).trim() || String(stderr).trim()).split(/\r?\n/)[0]);
-    });
-  });
+async function version(cmd: string, args: string[]): Promise<string | null> {
+  return (await output(cmd, args))?.split(/\r?\n/)[0] ?? null;
 }
 
-/** The agent tool and model settings (Settings page; VS Code user settings). "default" leaves the choice to the tool. */
-export function agent(): { tool: string; command: string; coderModel: string | null; explainerModel: string | null } {
+/** Claude Code's command and models (Settings page; VS Code user settings). "default" leaves the choice to it. */
+export function agent(): { command: string; coderModel: string | null; explainerModel: string | null } {
   const cfg = vscode.workspace.getConfiguration("explain");
   const model = (key: string) => {
     const value = cfg.get<string>(key) || "default";
     return value === "default" ? null : value;
   };
   return {
-    tool: cfg.get<string>("agent") || "claude-code",
     command: cfg.get<string>("claudePath") || "claude",
     coderModel: model("coderModel"),
     explainerModel: model("explainerModel"),
   };
 }
 
+export type You = { profile: string; about: string; detail: string; familiarity: string; walkthrough: boolean };
+
+/** Presets each profile sets detail and familiarity to (the Settings page applies them; "custom" leaves them). */
+export const PROFILES: Record<string, { detail: string; familiarity: string; label: string }> = {
+  student: { detail: "detailed", familiarity: "new", label: "Student" },
+  "domain-scientist": { detail: "detailed", familiarity: "familiar", label: "Domain scientist" },
+  "software-engineer": { detail: "brief", familiarity: "expert", label: "Software engineer" },
+  custom: { detail: "standard", familiarity: "familiar", label: "Custom" },
+};
+
+/** The engineer's explainer preferences (VS Code user settings, the Settings page's "You and the explainer"). */
+export function you(): You {
+  const cfg = vscode.workspace.getConfiguration("explain");
+  return {
+    profile: cfg.get<string>("you.profile") || "custom",
+    about: cfg.get<string>("you.about") || "",
+    detail: cfg.get<string>("explainer.detail") || "standard",
+    familiarity: cfg.get<string>("explainer.familiarity") || "familiar",
+    walkthrough: cfg.get<boolean>("explainer.walkthrough") ?? true,
+  };
+}
+
+/** The "About the engineer" block appended to the explain agent's system prompt. */
+export function aboutEngineer(prefs: You = you()): string {
+  const detail = {
+    brief: "Keep explanations and walkthroughs short: the key change, the one place to look, the main risk.",
+    standard: "Explain at a normal depth.",
+    detailed: "Explain in detail: spell out the reasoning, define terms, and show the before and after.",
+  }[prefs.detail] ?? "";
+  const familiarity = {
+    new: "They are new to this codebase: say where things live and how the parts connect before the details.",
+    familiar: "They know this codebase reasonably well.",
+    expert: "They know this codebase well: skip what an expert would know and go straight to what changed.",
+  }[prefs.familiarity] ?? "";
+  const who = prefs.profile !== "custom" ? `The engineer describes themselves as a ${PROFILES[prefs.profile]?.label.toLowerCase()}. ` : "";
+  const about = prefs.about.trim() ? ` In their words: ${prefs.about.trim()}` : "";
+  return `About the engineer you are explaining to. ${who}${familiarity} ${detail}${about}`.trim();
+}
+
+/** How to install what is missing on this machine, or undefined when there is no one-line way. */
+async function installCommand(name: string): Promise<string | undefined> {
+  const mac = process.platform === "darwin";
+  const win = process.platform === "win32";
+  const brew = mac && !!(await version("brew", ["--version"]));
+  if (name === "Python 3.10+") {
+    // No Homebrew on a Mac: open python.org's installer page (the engineer runs the installer, then reloads).
+    return brew ? "brew install python" : mac ? "open https://www.python.org/downloads/macos/"
+      : win ? "winget install -e --id Python.Python.3.12" : undefined;
+  }
+  if (name === "git") {
+    return brew ? "brew install git" : mac ? "xcode-select --install" : win ? "winget install -e --id Git.Git" : undefined;
+  }
+  if (name === "Claude Code") {
+    // npm when it is there (that is how most people have it), else Anthropic's native installer; then sign in once.
+    if (await version("npm", ["--version"])) {
+      return "npm install -g @anthropic-ai/claude-code && claude auth login";
+    }
+    return win ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash && claude auth login";
+  }
+  if (name === "Claude Code sign-in") {
+    return `${agent().command} auth login`;
+  }
+  return undefined;
+}
+
 /** Python 3.10+, git and the agent tool: what Explain needs at run time (npm only builds the extension). */
 export async function check(): Promise<Requirement[]> {
   const out: Requirement[] = [];
-  const python = core?.python ?? vscode.workspace.getConfiguration("explain").get<string>("pythonPath") ?? null;
+  // Bundled core, else explain.pythonPath, else (a dev checkout, `explain` from PATH) the first Python 3.10+ on PATH.
+  const python = core?.python ?? (vscode.workspace.getConfiguration("explain").get<string>("pythonPath") || await findPython());
   const pyVersion = python ? await version(python, ["--version"]) : null;
   out.push({ name: "Python 3.10+", ok: !!pyVersion, detail: pyVersion ? `${pyVersion} (${python})` : "not found",
     fix: "Install Python 3.10 or newer from python.org and make sure python (or py) is on PATH, then reload the window." });
@@ -59,10 +129,25 @@ export async function check(): Promise<Requirement[]> {
   out.push({ name: "Claude Code", ok: !!claudeVersion, detail: claudeVersion ? `${claudeVersion} (${command})` : `${command} not found`,
     fix: "Install Claude Code (npm install -g @anthropic-ai/claude-code, or the native installer), sign in once with `claude`, " +
       "or set its path in Explain Settings." });
+  if (claudeVersion) {
+    // `claude auth status` prints {"loggedIn": …}; an older Claude Code without it is taken as signed in.
+    const auth = await output(command, ["auth", "status"]);
+    let signedIn = true;
+    try {
+      signedIn = JSON.parse(auth ?? "{}").loggedIn !== false;
+    } catch { /* not JSON: an older version */ }
+    out.push({ name: "Claude Code sign-in", ok: signedIn, detail: signedIn ? "signed in" : "not signed in", action: "Sign in",
+      fix: "Sign in to Claude Code once: the coder and the explainer run on your own account." });
+  }
   out.push({ name: "Git repository", ok: !!vscode.workspace.workspaceFolders?.length && !!(await version("git", ["-C",
     vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? ".", "rev-parse", "--show-toplevel"])),
     detail: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "no folder open",
     fix: "Open the folder of a git repository (File > Open Folder), or run git init in it." });
+  for (const r of out) {
+    if (!r.ok) {
+      r.install = await installCommand(r.name);
+    }
+  }
   requirements = out;
   return out;
 }
@@ -83,9 +168,11 @@ function probe(cmd: string, args: string[]): Promise<string | null> {
   });
 }
 
-/** The first Python 3.10+ found: python, python3, then the Windows launcher. */
+/** The first Python 3.10+ found: python, python3, the versioned names Homebrew and python.org install (macOS's own
+ * python3 is 3.9), then the Windows launcher. */
 async function findPython(): Promise<string | null> {
-  const candidates: [string, string[]][] = [["python", []], ["python3", []]];
+  const candidates: [string, string[]][] = ["python", "python3", "python3.13", "python3.12", "python3.11", "python3.10"]
+    .map((cmd) => [cmd, []]);
   if (process.platform === "win32") {
     candidates.push(["py", ["-3"]]);
   }

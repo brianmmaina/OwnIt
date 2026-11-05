@@ -4,11 +4,16 @@
 // commit: set on a commit's divider and explanation, so the panel can scroll back to it.
 export type Message = { role: "you" | "explainer" | "tool" | "info" | "error"; text: string; quiet?: boolean; commit?: string };
 
-/** Turns one stream-json event into chat messages; returns the turn's result text when the turn ends. */
-export function parseEvent(event: any): { messages: Message[]; result?: string; session?: string } {
+/** Turns one stream-json event into chat messages; returns the turn's result text when the turn ends.
+ * delta: text the explainer is still writing (--include-partial-messages), shown live until its message arrives. */
+export function parseEvent(event: any): { messages: Message[]; result?: string; session?: string; delta?: string } {
   const messages: Message[] = [];
   if (event.type === "system" && event.subtype === "init") {
     return { messages, session: event.session_id };
+  }
+  if (event.type === "stream_event") {
+    const delta = event.event?.type === "content_block_delta" && event.event.delta?.type === "text_delta" ? event.event.delta.text : undefined;
+    return typeof delta === "string" ? { messages, delta } : { messages };
   }
   if (event.type === "assistant") {
     for (const block of event.message?.content ?? []) {
