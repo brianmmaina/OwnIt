@@ -1217,10 +1217,9 @@ async function boot(): Promise<void> {
       vscode.window.showErrorMessage(`Explain: the core speaks contract ${version}; this extension needs ${c.CONTRACT}.`);
       return;
     }
-  } catch {
-    vscode.window.showErrorMessage(
-      "Explain: cannot run the core. Install Python 3.10+ (python, python3 or py on PATH), or set explain.pythonPath.",
-    );
+  } catch (err) {
+    showError(new Error(`cannot run the core: ${(err as Error).message.split("\n")[0]}. It needs Python 3.10+ ` +
+      "(python3 or python on PATH); explain.pythonPath overrides it."));
     return;
   }
   if (!(await isRepo())) {

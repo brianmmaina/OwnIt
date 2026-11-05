@@ -113,7 +113,8 @@ async function installCommand(name: string): Promise<string | undefined> {
   return undefined;
 }
 
-/** Python 3.10+, git and the agent tool: what Explain needs at run time (npm only builds the extension). */
+/** Python 3.10+, git and Claude Code (signed in): what this machine needs. Whether the open folder is a repository
+ * is the sidebar's job (its "Open a folder" and "not a git repository" screens), not a missing requirement. */
 export async function check(): Promise<Requirement[]> {
   const out: Requirement[] = [];
   // Bundled core, else explain.pythonPath, else (a dev checkout, `explain` from PATH) the first Python 3.10+ on PATH.
@@ -139,10 +140,6 @@ export async function check(): Promise<Requirement[]> {
     out.push({ name: "Claude Code sign-in", ok: signedIn, detail: signedIn ? "signed in" : "not signed in", action: "Sign in",
       fix: "Sign in to Claude Code once: the coder and the explainer run on your own account." });
   }
-  out.push({ name: "Git repository", ok: !!vscode.workspace.workspaceFolders?.length && !!(await version("git", ["-C",
-    vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? ".", "rev-parse", "--show-toplevel"])),
-    detail: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "no folder open",
-    fix: "Open the folder of a git repository (File > Open Folder), or run git init in it." });
   for (const r of out) {
     if (!r.ok) {
       r.install = await installCommand(r.name);

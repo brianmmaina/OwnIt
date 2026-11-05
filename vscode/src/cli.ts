@@ -1,6 +1,7 @@
 // Running the `explain` CLI and git (docs/CONTRACT.md section 4, contract 3), and which feature is selected.
 import { execFile } from "child_process";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { bundled } from "./core";
@@ -146,10 +147,12 @@ export async function cli<T = any>(args: string[], input?: string): Promise<T> {
   return result;
 }
 
+/** The core's version; runs without a folder open (in the home folder), so boot can check it before one is. */
 export async function coreVersion(): Promise<{ version: string; contract: number }> {
   await ready;
   const [cmd, pre, env] = explainCommand();
-  return JSON.parse(await run(cmd, [...pre, "--version", "--json"], undefined, root(), env));
+  const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
+  return JSON.parse(await run(cmd, [...pre, "--version", "--json"], undefined, cwd, env));
 }
 
 
