@@ -31,7 +31,7 @@ TARGET_FILE = "target"  # "<target branch> <base sha>", fixed at start
 WORKTREE_DIR = "work"
 CODER_FILE = "coder.json"  # written by the hook while the coder waits on the engineer (a permission prompt)
 LAST_TOOL_FILE = "coder-last.json"  # the coder's latest tool call, so the panel can say what it is asking for
-LOCAL_SETTINGS = os.path.join(".claude", "settings.local.json")  # per-feature allow rules, in A's worktree
+LOCAL_SETTINGS = ".claude/settings.local.json"  # per-feature allow rules, in A's worktree (git path: always "/")
 INTERVIEW_FILE = "interview.md"  # the explainer's signoff summary, read by attest
 
 
@@ -194,7 +194,7 @@ def allow(repo: GitRepo, feature: str, rule: str) -> dict:
     if "/" + LOCAL_SETTINGS not in lines:
         with open(exclude, "a", encoding="utf-8") as fh:
             fh.write(("\n" if lines and lines[-1] else "") + "/" + LOCAL_SETTINGS + "\n")
-    path = os.path.join(shared_dir(repo, feature), WORKTREE_DIR, LOCAL_SETTINGS)
+    path = os.path.join(shared_dir(repo, feature), WORKTREE_DIR, *LOCAL_SETTINGS.split("/"))
     try:
         with open(path, encoding="utf-8") as fh:
             settings = json.load(fh)
