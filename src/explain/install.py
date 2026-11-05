@@ -87,7 +87,9 @@ def commit_setup(repo_root: Path) -> str | None:
     list. Returns the commit, or None when they were already committed."""
     repo = GitRepo(str(repo_root))
     paths = [str(p.relative_to(repo_root)) for p in setup_paths(repo_root)]
-    repo.git("add", "--", *paths)
+    # -f: many repos ignore .claude/ (personal settings). These files are Explain's and must be committed anyway,
+    # or the coder's worktree would start without the hooks and skills. Only these exact paths are forced.
+    repo.git("add", "-f", "--", *paths)
     if not repo.out("diff", "--cached", "--name-only", "--", *paths):
         return None
     repo.git("commit", "-q", "-m", "Explain: set up this repository", "--", *paths)

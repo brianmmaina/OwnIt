@@ -24,7 +24,7 @@ from explain import scoping, state
 from explain.errors import utc_now
 from explain.gitops import GitRepo
 
-HUMAN_ONLY = re.compile(r"\bexplain\s+(verdict|attest|discard|allow)\b")
+HUMAN_ONLY = re.compile(r"\bexplain\s+(verdict|attest|discard|allow|seed|profile\s+--set)\b")
 READS_SCOPING = re.compile(r"\bexplain\s+next\b")
 
 
@@ -122,8 +122,8 @@ def decide(payload: dict) -> dict | None:
     try:
         command = (payload.get("tool_input") or {}).get("command", "") if payload.get("tool_name") == "Bash" else ""
         if HUMAN_ONLY.search(command):
-            return _deny("Only the engineer records verdicts, attests, discards features and changes what the coder "
-                         "may run. Ask them to do it themselves.")
+            return _deny("Only the engineer approves the plan, records verdicts, attests, discards features, picks "
+                         "the profile and changes what the coder may run. Ask them to do it themselves.")
         if READS_SCOPING.search(command):
             return None
         changed = _scoping_changed(payload.get("cwd") or os.getcwd())

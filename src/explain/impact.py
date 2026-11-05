@@ -20,7 +20,7 @@ import ast
 import fnmatch
 import re
 
-from explain import commits, plan, scoping, state
+from explain import commits, plan, quiz, scoping, state
 from explain.errors import ExplainError
 from explain.gitops import GitRepo
 
@@ -180,6 +180,7 @@ def show(repo: GitRepo, feature: str, sha: str) -> dict:
         "explanation": record["explanation"],
         "notes": notes(record["explanation"]),
         "verdict": record["verdict"],
+        "quiz": quiz.read(repo, feature, sha),
         "files": files,
         "symbols": [{k: v for k, v in s.items() if k != "short"} for s in symbols],
         "used_by": used_by,

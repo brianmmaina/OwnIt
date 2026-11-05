@@ -17,6 +17,10 @@ below is the whole format:
 
     # Scoping: <plan title>
 
+    ## Spec
+
+    <the engineer's confirmed spec summary (grill-me Gate 1), verbatim; optional>
+
     ## Plan
 
     <plan.md, verbatim>
@@ -41,6 +45,8 @@ from explain.errors import EXIT_USAGE, ExplainError
 
 KINDS = ("patch", "reject", "steer")
 FILE = "scoping.md"
+SPEC = "## Spec"
+PLAN = "## Plan"
 OPEN = "## Open"
 RESOLVED = "## Resolved"
 
@@ -84,15 +90,25 @@ def _entries(block: str) -> list[dict]:
 
 
 def parse(text: str) -> dict:
-    """{"title", "plan", "open": [entry], "resolved": [entry]}."""
+    """{"title", "spec", "plan", "open": [entry], "resolved": [entry]}. "spec" is
+    "" when the file has no Spec section (seeded from a plan alone)."""
     head, sep, rest = text.rpartition(f"\n{OPEN}\n")
     opened, sep2, resolved = rest.partition(f"\n{RESOLVED}\n")
     if not sep or not sep2:
         raise ExplainError(EXIT_USAGE, "scoping.md is missing its Open or Resolved section")
-    title_line, _, plan_part = head.partition("\n")
-    plan = plan_part.strip().removeprefix("## Plan").strip("\n")
+    title_line, _, body = head.partition("\n")
+    body = body.strip("\n")
+    spec = ""
+    if body.startswith(SPEC + "\n") or body == SPEC:
+        spec_part, sep3, body = body.partition(f"\n{PLAN}\n")
+        if not sep3:
+            raise ExplainError(EXIT_USAGE, "scoping.md has a Spec section but no Plan section after it")
+        spec = spec_part.removeprefix(SPEC).strip("\n")
+        body = PLAN + "\n" + body
+    plan = body.strip().removeprefix(PLAN).strip("\n")
     return {
         "title": title_line.removeprefix("# Scoping: ").strip(),
+        "spec": spec + "\n" if spec else "",
         "plan": plan + "\n",
         "open": _entries(opened),
         "resolved": _entries(resolved),
@@ -110,7 +126,10 @@ def _heading(entry: dict) -> str:
 
 
 def render(doc: dict) -> str:
-    parts = [f"# Scoping: {doc['title']}", "", "## Plan", "", doc["plan"].strip("\n"), "", OPEN, ""]
+    parts = [f"# Scoping: {doc['title']}", ""]
+    if doc.get("spec", "").strip():
+        parts += [SPEC, "", doc["spec"].strip("\n"), ""]
+    parts += [PLAN, "", doc["plan"].strip("\n"), "", OPEN, ""]
     for entry in doc["open"]:
         parts += [_heading(entry), entry["note"], ""]
     parts += [RESOLVED, ""]
@@ -137,15 +156,27 @@ def _write(shared: str, doc: dict) -> None:
     os.replace(tmp, path(shared))
 
 
-def seed(shared: str, plan_text: str) -> str:
-    """Write a fresh scoping.md holding the approved plan verbatim. Refuses
-    (EXIT_USAGE) when one exists. Returns its path."""
+def check_spec(spec_text: str) -> str:
+    """The spec summary, stripped. Refuses a line that would read as one of
+    scoping.md's own sections (## Plan / ## Open / ## Resolved)."""
+    spec_text = spec_text.strip("\n")
+    for line in spec_text.splitlines():
+        if line.rstrip() in (SPEC, PLAN, OPEN, RESOLVED):
+            raise ExplainError(EXIT_USAGE, f"the spec may not contain the line {line.rstrip()!r}; it is a scoping.md section")
+    return spec_text
+
+
+def seed(shared: str, plan_text: str, spec_text: str = "") -> str:
+    """Write a fresh scoping.md: the engineer's confirmed spec summary (if any)
+    and the approved plan, both verbatim. Refuses (EXIT_USAGE) when one exists.
+    Returns its path."""
     match = _TITLE.search(plan_text)
     title = match[1].strip() if match else "untitled"
+    spec_text = check_spec(spec_text)
     with lock.locked(shared):
         if os.path.exists(path(shared)):
             raise ExplainError(EXIT_USAGE, "scoping.md already exists; this feature is already seeded")
-        _write(shared, {"title": title, "plan": plan_text, "open": [], "resolved": []})
+        _write(shared, {"title": title, "spec": spec_text, "plan": plan_text, "open": [], "resolved": []})
     return path(shared)
 
 
