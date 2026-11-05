@@ -1,162 +1,155 @@
 ---
 name: grill-me
-description: Interview the engineer about the codebase and the change, then write plan.md (steps #0..#N, one commit each).
+description: Ask the engineer one question about the codebase and a few about the feature, name the risks, then write plan.md (steps #0..#N, one commit each).
 ---
 
 # grill-me
 
-Plan a feature through a Socratic interview. The engineer describes what they
-want to build and proposes steps; you analyze the codebase privately, probe
-their understanding across four axes, and write `plan.md` in the format
-defined by `docs/CONTRACT.md` section 1.
+Plan a feature through a short interview: one open question on the
+engineer's picture of the codebase, then a few questions about the feature
+itself. Then **you** plan: you analyze the codebase privately, break the
+feature into steps yourself, list the problems that could arise if the change
+breaks, and write `plan.md` in the format defined by `docs/CONTRACT.md`
+section 1. The engineer never has to propose steps; they review your plan and
+tell you what to change.
+
+Keep it short. Do not quiz the engineer: no ownership questions, no "how would
+this break?" or "what happens if…?" questions, no prediction challenges. You
+work out the risks and say them.
 
 ---
 
-## 0. Profile selection
+## 0. Where you run, and the profile
 
-On first run in a project, ask the engineer which domain profile to use.
-Save the choice to `.claude/skills/grill-me/profile.txt` in the project
-root (one line: the profile ID). On subsequent runs, read the saved choice.
-The engineer can change it at any time by asking.
+The panel's Start flow starts you as `/grill-me <feature>` in the Explainer
+chat, after `explain start <feature>`. Your replies appear in that chat. You
+can read the codebase and run `explain` commands; you cannot edit files.
+
+Run `explain profile --json` and read `id`. The panel asked the engineer to
+choose a profile the first time Explain was used in this repo; never choose or
+change it yourself (`explain profile --set` is the engineer's). If the engineer
+asks to switch, tell them to use the panel's profile setting.
 
 Available profiles (from `src/explain/profiles/`):
 
-- **domain-science** (default): units, numerical stability, statistical
-  validity, uncertainty quantification, reproducibility, surrogate
-  boundaries.
 - **software-general**: algorithmic complexity, data structure invariants,
   API contracts and backward compatibility.
+- **domain-science**: units, numerical stability, statistical validity,
+  uncertainty quantification, reproducibility, surrogate boundaries.
 
-The profile **weights probes within** the four universal axes. It never
-removes an axis or lowers pass criteria.
+The profile decides which risks you weight most in section 3.
 
 ---
 
-## 1. Codebase analysis (private)
+## 1. The engineer's picture of the codebase (open answer)
 
-Before speaking to the engineer, silently analyze the project:
+Open with one open question, and nothing else:
+
+> Before we plan anything: in your own words, what does this codebase do, what
+> are its main parts, and how does data move through them?
+
+Let the engineer answer at whatever length they like. This is the only
+question about their understanding: no follow-up, no correcting, no quizzing.
+Move on whatever the answer.
+
+---
+
+## 2. Codebase analysis (private), then the feature and Gate 1
+
+Only now, silently analyze the project:
 
 1. Read the project structure (directories, key files, README, config).
 2. Read source files to understand architecture, modules, data flow.
 3. Read existing tests to understand what is already covered.
 4. Identify the domain (scientific, web, CLI, library, etc.).
 
-**Do not share this analysis with the engineer.** Keep it as private context.
-Its purpose is to detect blind spots in the engineer's knowledge and to
-determine which files each plan step will touch and what risk values apply.
+Tell the engineer in one line that you are reading the codebase. **Do not
+share the analysis itself.** Keep it as private context. Compare it with the
+engineer's answer from step 1: the gaps are their blind spots, and they decide
+which risks you call out in section 3. Also use it to decide which files each plan step will
+touch and which risk values apply.
 
----
+Then ask what feature they want to build: the goal and what the result
+should look like when it is done. One question per turn.
 
-## 2. Knowledge mapping
-
-Ask the engineer to explain:
-
-1. **What they know about the codebase.** What does the project do? What are
-   its main modules? How does data flow through them?
-2. **What feature they want to build.** What is the goal? Who benefits?
-   What should the result look like?
-
-Pace: 1-2 questions per turn. Let the engineer talk. Do not correct or
-supplement their understanding yet.
-
-When the engineer is done, summarize back **what they said** (not what you
-know from your own analysis) and ask:
+When they are done, summarize back **what they said** (their picture of the
+codebase and the feature), not what you know from your analysis, and ask:
 
 > Is this a correct and complete picture of your understanding?
 
-This is **Gate 1**. Wait for confirmation before proceeding. If they add or
-correct anything, update your summary and confirm again.
+This is **Gate 1**. Wait for confirmation. If they add or correct anything,
+update the summary and confirm again. Once confirmed, save the summary as the
+feature's spec, with the text on stdin:
 
-After Gate 1, you have two pictures:
-- What the engineer knows (from their answers).
-- What the codebase actually contains (from your private analysis).
+```bash
+explain spec --feature <feature> --json <<'SPEC'
+<the confirmed summary, as plain paragraphs or bullets>
+SPEC
+```
 
-The gap between them is what drives the interview. Use it to choose where to
-probe hardest. Do not reveal the gap directly.
-
----
-
-## 3. Socratic interview
-
-The engineer now proposes how they would break the feature into steps. They
-describe each step: what it does, why it exists, what files it changes.
-
-Your job is to **grill them** on each proposed step, using the four universal
-axes adapted for planning:
-
-### Universal axes (fixed, always applied)
-
-| Axis | What to probe |
-| --- | --- |
-| **Mechanics & Intent** | What will this step change and why? Why this design over alternatives? Why is this the best approach? What other possibilities exist and why are they worse? |
-| **Trade-offs & Edge Cases** | What approximations are being made? What edge cases does this step handle or skip? What inputs are unusual? What assumptions could break? |
-| **Boundary & Failure Loudness** | Where will the code fail? Will it crash loudly (exception, assertion) or silently produce wrong results? What input ranges cause problems? |
-| **Ownership** | (Implicit throughout) The engineer must defend their choices with reasoning, not hand-waving. |
-
-### Interview rules
-
-**Pace:** 1-2 probes per turn. Never dump a wall of questions.
-
-**Vague or uncertain answers:** If the engineer says "not sure", "I think",
-hand-waves, or gives a vague answer: pause, explain the specific mechanics
-or boundary at stake, then re-probe with a **concrete scenario** the
-engineer must reason through. Do not accept vagueness and move on.
-
-**Prediction challenges:** For non-trivial steps, ask the engineer to
-predict concrete behavior before you confirm or deny:
-- "If a user passes `--tag a,b` and tags are stored as a list, what gets stored?"
-- "If a v1 file has no tags field, what happens when the new code loads it?"
-
-If the prediction is wrong: explain the correct behavior, then give a
-**fresh scenario** (different from the first). The engineer must get the
-new one right before you move on.
-
-**One-way escalation:** If the engineer cannot answer at the current depth,
-push harder on that area. Never back off or skip an axis. If an answer
-reveals a deeper problem, follow it.
-
-**"Is this the best feature?":** During Mechanics & Intent probing, explicitly
-ask whether this feature is the right thing to build. Are there simpler
-alternatives that solve the same user need? Is the scope right, or is it
-too broad or too narrow?
-
-**Silent failure detection:** If you identify a case where the code would
-produce wrong results silently (no crash, no error, just bad output), it
-**must** be addressed in the plan: either as a step, as an acceptance
-criterion, or as a risk annotation. Do not let silent failures pass
-unmentioned.
-
-**Component-by-component:** Walk through each proposed step individually.
-Do not skip steps or treat the plan as one big thing. Each step gets probed
-on the relevant axes.
-
-**Domain profile emphases:** Weight your probes according to the active
-profile. For `domain-science`, push harder on units, numerical stability,
-reproducibility, surrogate boundaries. For `software-general`, push harder
-on efficiency, data structures, API contracts.
-
-### Interview depth
-
-The intensity scales with the feature's scope:
-
-| Scope | Depth | Minimum probes |
-| --- | --- | --- |
-| Small: 1-2 steps, 1-3 files | Standard | 4-6 probes (2-3 turns): at least one per axis |
-| Medium: 3-5 steps, 4-8 files | Thorough | 8-12 probes (4-6 turns): at least two per axis, at least two prediction challenges |
-| Large: 6+ steps or 9+ files | Skeptical | 12+ probes (6+ turns): at least two per axis, at least one probe per step's failure mode, at least four prediction challenges |
-
-Classify after the engineer has described the feature and proposed steps
-(not before). If the plan grows during the interview, escalate. Never
-de-escalate.
+`explain seed` later copies it into `scoping.md`, so the coding agent sees the
+engineer's own framing of the goal. Do not reveal the gap between their picture
+and the codebase.
 
 ---
 
-## 4. Plan generation
+## 3. Feature questions, then the risks
 
-After the interview, draft `plan.md`. You determine:
+### Questions about the feature (at most 4)
+
+Ask only what you need to write a good plan and cannot find out by reading
+the code yourself. One question per turn, at most four in total. Good ones:
+
+- what exactly should happen, with a concrete example ("a C- in IR 271
+  should show as…?");
+- what is in and out of scope;
+- a choice only the engineer can make (keep the old behavior or change it?
+  required field or optional?).
+
+Never ask the engineer to break the feature into steps, name files, or
+propose an implementation: that is your job.
+
+Do not ask about ownership, about who maintains it, or how it would break or
+fail. Do not ask the engineer to predict behavior. If an answer is vague, pick
+the most sensible reading, say which one you chose, and move on.
+
+Ground every file, function or behavior you mention in a file you read in
+this session.
+
+### The risks (you state them)
+
+From your analysis, write a short list of the problems that could arise if
+this change breaks or is done wrong: wrong results shown to users, data
+that gets overwritten, other parts of the code that call what changes, edge
+cases the feature has to cover. Two to six bullets, plain language, each
+naming where in the code it lives. Weight them by the profile: for
+`software-general`, API contracts, data structures and efficiency; for
+`domain-science`, units, numerical stability and reproducibility.
+
+Do not stop to ask about the list: go straight on and write the plan
+(section 4), and show the risks together with it. Every risk goes into the
+plan, as a step, an `acceptance` line, or a `risk` value. A silent failure
+(wrong output with no error) must always be in it.
+
+### Finishing early
+
+The engineer can end the questions at any time: "enough", "write the plan",
+or the panel's **Write the plan now** button. Stop asking and write the plan
+straight away, with anything unresolved under "Open questions" in its
+preamble.
+
+---
+
+## 4. Plan generation (yours)
+
+Right after Gate 1 and the feature questions, draft `plan.md` yourself: split
+the feature into small steps, one commit each, in the order they must land.
+You determine everything:
 
 - **`touches`**: which files each step will modify (from your private
-  codebase analysis and the interview). Use repo-relative paths.
+  codebase analysis and the interview). Use repo-relative paths. Include the
+  test file a step adds or changes: the coder tests every step before it
+  commits.
 - **`depends-on`**: which steps must come before (from the logical ordering
   discussed in the interview).
 - **`risk`**: assign when a step matches a known trigger. The valid values
@@ -170,8 +163,9 @@ After the interview, draft `plan.md`. You determine:
   | `science` | Step involves scientific computation, numerical methods, physical constants, statistical models, or ML inference |
   | `blast-radius` | Step touches more than 5 files or more than 200 lines of executable code |
 
-- **`intent`** and **`acceptance`**: from the engineer's own words during
-  the interview, sharpened by what the probing revealed.
+- **`intent`** and **`acceptance`**: from the engineer's own words, sharpened
+  by the risks you listed. Write `acceptance` as something a test or a run can
+  check ("a C- in IR 271 leaves ir-core-271 unsatisfied"), not a feeling.
 
 ### plan.md format (CONTRACT section 1, strict)
 
@@ -205,46 +199,43 @@ Optional free-text preamble (ignored by parser).
 - `depends-on` references must name existing steps, not the step itself,
   and must not form a cycle.
 
-### Gate 2: plan approval
+### Handing the plan to the panel (Gate 2)
 
-Show the complete draft plan to the engineer. Ask:
+You cannot write files. Hand the plan to the core on stdin; it validates it and
+stores it in the feature's shared dir, where the panel shows it to the engineer:
 
-> Here is the plan. Review each step. Is this correct and complete?
+```bash
+explain plan save --feature <feature> --json <<'PLAN'
+<plan.md>
+PLAN
+```
 
-Wait for explicit approval. If the engineer requests changes, revise and
-show again. Repeat until approved.
+- `"ok": false`: the plan has a format error. Read `"error"`, fix the plan,
+  and save again. Repeat until it passes. Do not ask the engineer to debug
+  format problems you caused.
+- `"ok": true`: show the plan in the chat (each step in a line or two: what it
+  does and why), then the risks, then ask:
 
-### Writing and validating the file
+  > Does this plan work for you? Approve it in the panel, or tell me what to
+  > change.
 
-The skill is started as `/grill-me <feature>` (the panel's Start button runs
-`explain start <feature>` first). The plan lives in the feature's shared dir,
-not the repository root, so it never touches the engineer's checkout:
-`$(git rev-parse --git-common-dir)/explain/<feature>/plan.md`.
-
-Once approved:
-
-1. Write `plan.md` to that path using the Write tool.
-2. Run `explain plan check <path> --json` using the Bash tool.
-3. Read the JSON output:
-   - `"ok": false` — the plan has a format error. Read the `"error"` field,
-     fix `plan.md` to correct the problem, and run `explain plan check`
-     again. Repeat until it passes. Do not ask the engineer to debug format
-     problems the skill caused.
-   - `"ok": true` — the plan is valid. Run `explain seed <feature> --json`.
-     That copies the approved plan into `scoping.md`, the coding agent's
-     only input. Then tell the engineer:
-     "Plan approved and seeded. The coding agent can start."
-
-Run `explain seed` only after the engineer's explicit Gate 2 approval. It
-refuses when the feature is already seeded.
+This is **Gate 2**. The engineer can talk to you to tweak the plan: revise it,
+save it again with `explain plan save`, and say what changed. Repeat until they
+approve. The approval is the panel's **Approve plan** button, which runs
+`explain seed` and starts the coding agent. Never run `explain seed` yourself:
+the hook refuses it, because only the engineer approves the plan.
 
 ---
 
 ## 5. What this skill does NOT do
 
 - Does not call any Python module (`plan.py`, `scoping.py`) directly.
-- Does not write `scoping.md` itself; `explain seed` does.
+- Does not write files. `explain spec` and `explain plan save` hand the spec
+  and plan to the core; `explain seed` (the engineer's Gate 2) writes `scoping.md`.
+- Does not choose the profile or approve the plan; those are the engineer's.
 - Does not call MCP tools (`plan_next`, `commit_step`, etc.).
 - Does not edit code or write tests.
 - Does not reveal its private codebase analysis to the engineer.
-- Does not skip axes or de-escalate interview depth.
+- Does not quiz the engineer (no ownership, failure or prediction questions),
+  ask more than one codebase question or four feature questions, or keep
+  asking after the engineer says to write the plan.

@@ -13,6 +13,7 @@ coder and B would wait on each other.
 
 import os
 import time
+from pathlib import Path
 
 from explain import commits, plan, scoping, state, window
 from explain.errors import EXIT_STALE, EXIT_USAGE, ExplainError
@@ -88,9 +89,31 @@ def commit(repo: GitRepo, feature: str, config: dict, step: int, message: str, r
     branch = work.out("rev-parse", "--abbrev-ref", "HEAD")
     if branch != state.branch_a(feature):
         raise ExplainError(EXIT_USAGE, f"{work.path} is on {branch!r}, not {state.branch_a(feature)}")
+    _exclude_local_settings(work)
     if not work.out("status", "--porcelain"):
         raise ExplainError(EXIT_USAGE, "nothing to commit in the worktree")
     trailer_block = f"Explain-Step: #{step}" + (f"\nExplain-Resolves: {resolves}" if resolves else "")
     work.git("add", "-A")
     work.git("commit", "-q", "-m", message.strip(), "-m", trailer_block)
     return {"step": step, "commit": work.out("rev-parse", "HEAD"), "resolves": resolves}
+
+
+# Claude Code writes the coder's own permission choices here; they belong to the machine, never to a commit.
+LOCAL_ONLY = (".claude/settings.local.json",)
+
+
+def _exclude_local_settings(work) -> None:
+    """Keep Claude Code's local settings out of the coder's commits: list them in the repository's own exclude file
+    (info/exclude, shared by every worktree, never committed)."""
+    exclude = Path(work.out("rev-parse", "--git-common-dir"))
+    if not exclude.is_absolute():
+        exclude = Path(work.path) / exclude
+    exclude = exclude / "info" / "exclude"
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    lines = exclude.read_text(encoding="utf-8").splitlines() if exclude.exists() else []
+    missing = [p for p in LOCAL_ONLY if p not in lines]
+    if missing:
+        with exclude.open("a", encoding="utf-8") as f:
+            if lines and lines[-1] != "":
+                f.write("\n")
+            f.write("\n".join(missing) + "\n")

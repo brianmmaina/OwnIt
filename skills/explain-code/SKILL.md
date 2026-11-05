@@ -26,8 +26,30 @@ Repeat until `explain next` says `done`:
    - `"action": "done"` — stop and say so.
    Every answer may carry `steers`: standing instructions from the engineer.
    Follow them from now on.
-2. Make the change. Run the project's tests.
-3. Commit through Explain, never with `git commit`:
+2. Make the change, then **test it before you commit**. Nothing reaches the
+   engineer untested:
+   - Run the project's existing tests (look for `tests/`, `test/`,
+     `package.json` scripts, `pytest`, `npm test`, a Makefile). They must pass.
+   - Add or update a test for this step's `acceptance` line when the code can
+     be tested without hardware, a GUI or the network (pure functions, data
+     handling, parsing). If the project has no test setup yet, add a minimal
+     one in the project's language (for Python, `tests/test_<module>.py` run
+     with `python -m pytest` or `python -m unittest`).
+   - For code that needs a camera, a window, a device or a service, run what
+     you can: compile or import it (`python -m py_compile <file>`, a type
+     check, a build), and check that every file it loads at run time (models,
+     XML, configs, data) exists at the path the code uses.
+   - Run the program the way the engineer would, when it can run without
+     input, and check its output.
+   - If anything fails, fix it before committing. Never commit code you know
+     is broken.
+3. Say what you tested in the commit message, as its last lines:
+
+   ```
+   Tested: python -m pytest (12 passed); py_compile Face Detection Image.py
+   Not tested: live camera (no camera in this environment)
+   ```
+4. Commit through Explain, never with `git commit`:
    - a plan step: `explain commit <n> -m "<what and why>" --json`
    - a fix or redo: `explain commit <entry.step> -m "<what and why>" --resolves <entry.id> --json`
 
@@ -36,6 +58,8 @@ Repeat until `explain next` says `done`:
 
 ## Rules
 
+- A step's test files belong to that step's commit. Keep test files next to
+  the project's existing ones.
 - One step per commit. Do not mix a fix with a new step.
 - If a tool call is denied because `scoping.md` changed, stop what you were
   doing and run `explain next --json` first.

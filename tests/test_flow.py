@@ -195,3 +195,14 @@ def test_seed_from_a_plan_file(tmp_path, monkeypatch):
     assert result["plan_rev"].startswith("sha256:")
     assert run("next", "--wait", "0", "--feature", "tags")["step"]["number"] == 0
     assert run("seed", "--feature", "tags", "--plan", str(FIXTURES / "plan.md"))["code"] == 2  # once only
+
+
+def test_commit_leaves_claude_local_settings_out(repo):
+    # Claude Code writes the coder's own permission choices here; they must never land in a commit.
+    local = work(repo) / ".claude" / "settings.local.json"
+    local.parent.mkdir(exist_ok=True)
+    local.write_text('{"permissions": {"allow": ["Bash(cd:*)"]}}')
+    sha = code_step(repo, 0)["commit"]
+    files = git(work(repo), "show", "--name-only", "--format=", sha).stdout.split()
+    assert ".claude/settings.local.json" not in files
+    assert local.exists()  # left alone on disk

@@ -41,7 +41,8 @@ def started(tmp_path, monkeypatch, capsys):
     return Path(shared)
 
 
-@pytest.mark.parametrize("command", ["explain verdict abc approve", "cd x && explain  attest --interview passed"])
+@pytest.mark.parametrize("command", ["explain verdict abc approve", "cd x && explain  attest --interview passed",
+                                     "explain seed tags --json", "explain profile --set domain-science"])
 def test_agents_cannot_record_verdicts(monkeypatch, capsys, tmp_path, command):
     decision = hook(monkeypatch, capsys, bash(command, tmp_path))
     assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"

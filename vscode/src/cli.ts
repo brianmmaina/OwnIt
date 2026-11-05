@@ -3,6 +3,13 @@ import { execFile } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
+import { bundled } from "./core";
+
+/** Resolves once the bundled core is set up (src/core.ts); every CLI call waits for it. */
+let ready: Promise<unknown> = Promise.resolve();
+export function setReady(p: Promise<unknown>): void {
+  ready = p;
+}
 
 export const CONTRACT = 3;
 
@@ -13,8 +20,10 @@ export type Row = {
   subject: string;
   explained: boolean;
   verdict: "approve" | "patch" | "reject" | null;
+  quiz: "pass" | "fail" | null;
   on_b?: boolean;
 };
+export type Quiz = { result: "pass" | "fail"; t: string; asked: number; missed: number; summary: string };
 export type Entry = {
   id: string;
   kind: "patch" | "reject" | "steer";
@@ -53,11 +62,27 @@ export type Show = {
   explanation: string | null;
   notes: { file: string; line: number; text: string }[];
   verdict: { action: string; by: string; t: string; entry: string | null } | null;
+  quiz: Quiz | null;
   files: { path: string; status: "added" | "modified" | "deleted"; added: number; removed: number }[];
   symbols: { name: string; kind: string; file: string; line: number; end: number; change: "new" | "edited" }[];
   used_by: { symbol: string; file: string; line: number; text: string }[];
   tests: { changed: string[]; covering: string[] };
   plan: { depends_on?: number[]; needed_by?: number[]; touches?: string[]; outside_touches?: string[] };
+};
+
+export type Profile = { configured: boolean; id: string; choices: { id: string; summary: string }[] };
+export type Config = {
+  initialized: boolean;
+  settings: { integration_branch: string | null; max_unverified: number };
+  target: { name: string | null; source: string };
+  branches: string[];
+};
+export type FeatureInfo = { name: string; stage: "planning" | "coding" | "done"; title: string | null };
+export type Draft = {
+  feature: string;
+  plan: { title: string; plan_rev: string; steps: { number: number; title: string; intent: string; touches: string[]; acceptance: string; depends_on: number[]; risk: string | null }[] } | null;
+  spec: boolean;
+  error: string | null;
 };
 
 export function root(): string {
@@ -68,9 +93,9 @@ export function root(): string {
   return folder.uri.fsPath;
 }
 
-export function run(cmd: string, args: string[], input?: string, cwd = root()): Promise<string> {
+export function run(cmd: string, args: string[], input?: string, cwd = root(), env?: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile(cmd, args, { cwd, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile(cmd, args, { cwd, env, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err && !stdout) {
         reject(new Error(stderr.trim() || err.message));
       } else {
@@ -83,15 +108,24 @@ export function run(cmd: string, args: string[], input?: string, cwd = root()): 
   });
 }
 
-function explainCommand(): [string, string[]] {
+/** How to run the core: explain.pythonPath if set, else the bundled core, else `explain` from PATH. */
+function explainCommand(): [string, string[], NodeJS.ProcessEnv | undefined] {
   const python = vscode.workspace.getConfiguration("explain").get<string>("pythonPath");
-  return python ? [python, ["-m", "explain"]] : ["explain", []];
+  if (python) {
+    return [python, ["-m", "explain"], undefined];
+  }
+  const core = bundled();
+  if (core) {
+    return [core.python, ["-m", "explain"], { ...process.env, PYTHONPATH: core.pythonPath }];
+  }
+  return ["explain", [], undefined];
 }
 
 /** One CLI call; resolves with its JSON, rejects with its error message. */
 export async function cli<T = any>(args: string[], input?: string): Promise<T> {
-  const [cmd, pre] = explainCommand();
-  const out = await run(cmd, [...pre, ...args, "--json"], input);
+  await ready;
+  const [cmd, pre, env] = explainCommand();
+  const out = await run(cmd, [...pre, ...args, "--json"], input, root(), env);
   const result = JSON.parse(out);
   if (!result.ok) {
     throw new Error(result.error);
@@ -100,8 +134,9 @@ export async function cli<T = any>(args: string[], input?: string): Promise<T> {
 }
 
 export async function contract(): Promise<number> {
-  const [cmd, pre] = explainCommand();
-  return JSON.parse(await run(cmd, [...pre, "--version", "--json"])).contract;
+  await ready;
+  const [cmd, pre, env] = explainCommand();
+  return JSON.parse(await run(cmd, [...pre, "--version", "--json"], undefined, root(), env)).contract;
 }
 
 export async function gitCommonDir(): Promise<string> {

@@ -100,7 +100,15 @@ def _row(repo: GitRepo, feature: str, sha: str) -> dict:
     record = read(repo, feature, sha)
     return {"commit": sha, **trailers(repo, sha), "subject": repo.out("log", "-1", "--format=%s", sha),
             "explained": record["explanation"] is not None,
-            "verdict": record["verdict"]["action"] if record["verdict"] else None}
+            "verdict": record["verdict"]["action"] if record["verdict"] else None,
+            "quiz": _quiz_result(repo, feature, sha)}
+
+
+def _quiz_result(repo: GitRepo, feature: str, sha: str) -> str | None:
+    from explain import quiz  # quiz imports this module
+
+    record = quiz.read(repo, feature, sha)
+    return record["result"] if record else None
 
 
 def _progress(doc: dict, history: list[dict], pending: list[str], max_unverified: int) -> dict:

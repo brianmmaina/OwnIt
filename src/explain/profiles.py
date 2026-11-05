@@ -106,3 +106,51 @@ def resolve_profile(root: str, env: Mapping[str, str] | None = None) -> ProfileR
         return _resolve_file(repo_local, SOURCE_REPO_LOCAL)
     return _embedded()
 # --- end salvaged skills/git-signoff/attest.py 428-520 ---
+
+
+# --- choosing a profile (the Start flow, first use in a repo) -------------------
+
+# One line each, shown to the engineer when they pick. Keep in step with the profile files.
+CHOICES = {
+    "software-general": (
+        "General software: probes algorithmic complexity, data-structure invariants, API contracts and "
+        "backward compatibility. Pick it for apps, tools and libraries."
+    ),
+    "domain-science": (
+        "Research code: probes units, numerical stability, statistical validity, uncertainty and "
+        "reproducibility, where the risk is a plausible but wrong result rather than a crash."
+    ),
+}
+
+
+def chosen(root: str) -> dict:
+    """{"configured", "id", "source", "choices"}. configured is False until the
+    engineer has picked a profile for this repo (.explain/profile.md exists)."""
+    resolution = resolve_profile(root)
+    return {
+        "configured": resolution.source != SOURCE_EMBEDDED,
+        "id": resolution.profile_id,
+        "source": resolution.source,
+        "choices": [{"id": pid, "summary": text} for pid, text in CHOICES.items()],
+    }
+
+
+def choose(root: str, profile_id: str) -> str:
+    """Install an embedded profile as the repo's .explain/profile.md. Returns its path."""
+    if profile_id not in CHOICES:
+        raise ExplainError(EXIT_PROFILE, f"unknown profile {profile_id!r}; choose one of {', '.join(CHOICES)}")
+    with open(os.path.join(PROFILES_DIR, f"{profile_id}.md"), "rb") as fh:
+        source = fh.read().replace(b"\r\n", b"\n")
+    # Copy only the delimited block: the file around it is install notes, and may mention the markers in prose.
+    start = source.find(b"\n<!-- " + _BEGIN_MARKER) + 1
+    end = source.find(b"\n", source.find(_END_MARKER, start))
+    if start == 0 or end < start:
+        raise ExplainError(EXIT_PROFILE, f"embedded profile {profile_id} has no INTERVIEW-PROFILE block")
+    data = b"# Repo profile, chosen with `explain profile --set " + profile_id.encode() + b"`\n\n" + source[start:end] + b"\n"
+    if _validate_profile(data)[0] != profile_id:
+        raise ExplainError(EXIT_PROFILE, f"embedded profile {profile_id} is malformed")
+    target = os.path.join(root, REPO_PROFILE_RELPATH)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "wb") as fh:
+        fh.write(data)
+    return target

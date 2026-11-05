@@ -12,6 +12,11 @@ v3 adds what the panel draws: `status` reports the whole history, rejected commi
 `explain show` reports one commit's impact; `explain interview` records the signoff summary, and `attest` reads it
 when `--summary` is left out. Explanations end with `## What could break` and `## Notes`.
 
+Additions within v3 (optional, not breaking): the Start flow's `features` and `profile`; grill-me hands its spec
+summary and draft plan to the core with `spec` and `plan save`, and the panel reads the draft with `plan show`;
+`seed` also copies the spec summary into an optional `## Spec` section of `scoping.md`. `seed` is the engineer's
+Gate 2 approval, so the hook now denies it (and `profile --set`) to agents.
+
 ## 1. plan.md
 
 `plan.md` lives in the feature's shared dir (section 2). Grill-me writes it; `explain plan check <path>` validates
@@ -90,7 +95,8 @@ Ref moves are compare-and-swap (`git update-ref <ref> <new> <old>`); a ref that 
 
 ```
 target               "<target branch> <base sha>", written by start
-plan.md              written by grill-me, approved at Gate 2
+spec.md              the engineer's confirmed spec summary (grill-me Gate 1), from `explain spec`
+plan.md              the draft plan from `explain plan save`, approved at Gate 2 (`explain seed`)
 scoping.md           the coder's only input
 commits/<sha>.md     explanation and verdict for one commit
 seen                 hash of scoping.md the coder last read
@@ -104,6 +110,10 @@ work/                worktree for A
 
 ```markdown
 # Scoping: <plan title>
+
+## Spec
+
+<spec.md, verbatim; the section is left out when the feature was seeded without one>
 
 ## Plan
 
@@ -226,7 +236,12 @@ The process exits with that `code`.
 | `explain discard <f> --json` | engineer. Removes B, A, A's worktree and the shared dir: `{"feature", "removed": ["…"]}` |
 | `explain allow <rule> --json` | engineer. Adds a permission rule (e.g. `Bash(pytest:*)`) to `.claude/settings.local.json` in A's worktree, ignored through `info/exclude`: `{"rule", "settings"}` |
 | `explain start <f> --json` | `{"ok": true, "feature": "tags", "target": "main", "refs": {"b": "<sha>", "a": "<sha>"}, "shared": "…", "worktree": "…"}`. Refused while `.claude/` has uncommitted changes |
-| `explain seed <f> --json` *(Davide)* | `{"ok": true, "scoping": "…", "plan_rev": "sha256:…"}`; calls `scoping.seed(shared, plan_text)` |
+| `explain features --json` | `{"ok": true, "features": [{"name", "stage": "planning\|coding\|done", "title": "…" \| null}]}`, newest first. What the Start flow offers to continue |
+| `explain profile [--set <id>] --json` | `{"ok": true, "configured": false, "id": "software-general", "source": "embedded-default", "choices": [{"id", "summary"}]}`. `configured` turns true once `--set` (engineer only) writes `.explain/profile.md` |
+| `explain spec --json` | grill-me; the confirmed spec summary on stdin, into `spec.md`: `{"path"}`. Refused once seeded |
+| `explain plan save --json` | grill-me; the draft plan on stdin, validated, into `plan.md`: `{"path", "plan_rev", "steps": 3}`. Refused once seeded |
+| `explain plan show --json` | `{"ok": true, "feature", "plan": {"title", "plan_rev", "steps": [<step>]} \| null, "spec": true, "error": "…" \| null}`: the draft the panel asks the engineer to approve |
+| `explain seed [--plan <file>] [--spec <file>] --json` *(Davide)* | engineer: Gate 2. `{"ok": true, "scoping": "…", "plan_rev": "sha256:…", "spec": true}`; calls `scoping.seed(shared, plan_text, spec_text)` with `spec.md` unless `--spec` is given |
 | `explain status --json` | `{"ok": true, "feature": "tags", "target": "main", "refs": {"b", "a"}, "pending": [<row>], "history": [<row> + "on_b"], "open": [<entry>], "rejected": [<entry>], "done": false, "interview": {"assessment", "b", "t", "summary", "current"} \| null, "coder": {"message", "t", "tool", "command"} \| null, "progress": {"total", "on_b", "working_on": {"kind": "fix", "entry"} \| {"kind": "waiting"} \| {"kind": "step", "number", "title"} \| null}, "window": {"unreviewed": 1, "max": 2}}`. A row is `{"commit", "step", "resolves", "subject", "explained", "verdict"}`; `pending` is `B..A`, `history` is `base..A`; `rejected` lists every reject entry, open or resolved; `done` means every plan step is committed, B = A and no patch or reject is open |
 | `explain show <sha> --json` | `{"ok": true, "commit", "parent", "subject", "step", "resolves", "title", "explanation", "notes": [{"file", "line", "text"}], "verdict", "files": [{"path", "status": "added\|modified\|deleted", "added", "removed"}], "symbols": [{"name", "kind", "file", "line", "end", "change": "new\|edited"}], "used_by": [{"symbol", "file", "line", "text"}], "tests": {"changed", "covering"}, "plan": {"depends_on", "needed_by", "touches", "outside_touches"}}`. Symbols come from Python's `ast`; `used_by` is `git grep -w` in the commit's tree |
 | `explain next [--wait <s>] --json` | coder. `{"action": "fix", "entry": <entry>, "steers": [<entry>]}`, `{"action": "go", "step": {"number", "title", "intent", "touches", "acceptance", "depends_on", "risk"}, "steers": […]}`, `{"action": "waiting", "reason": "…"}` (after waiting up to `--wait`, default 60 s), `{"action": "done"}` |
@@ -236,6 +251,6 @@ The process exits with that `code`.
 | `explain verdict <sha> approve\|patch\|reject [--note <text>] --json` | engineer. `{"commit": "<sha>", "action": "patch", "entry": "S3" \| null, "b": "<sha>"}`. Only the next commit in `B..A` (`EXIT_STALE` otherwise); patch and reject need `--note` |
 | `explain steer <text> --json` | engineer. `{"entry": "S4"}` |
 | `explain attest --interview passed\|failed [--summary <text>] [--no-push] --json` | engineer. Without `--summary`, uses `interview.md` (`EXIT_USAGE` if none, `EXIT_STALE` if not current). `{"commit": "<sha>", "note": true, "pushed": true, "pr": "<url>" \| null, "compare": "<url>" \| null, "body": "…", "messages": […]}`. Refused unless `B..A` is empty and no patch/reject is open; `failed` is refused. Pushes B and `refs/notes/explain` when `origin` exists, then runs `gh pr create` when `gh` is installed |
-| `explain hook` | Claude Code hooks. Notification in the coder's worktree writes `coder.json`; PostToolUse, UserPromptSubmit and Stop remove it. As the `PreToolUse` hook it reads the hook JSON on stdin; prints a deny decision or nothing. Denies `explain verdict` / `attest` / `discard` / `allow` from agents, and the coder's first call after `scoping.md` changed (`explain next` passes) |
+| `explain hook` | Claude Code hooks. Notification in the coder's worktree writes `coder.json`; PostToolUse, UserPromptSubmit and Stop remove it. As the `PreToolUse` hook it reads the hook JSON on stdin; prints a deny decision or nothing. Denies `explain verdict` / `attest` / `discard` / `allow` / `seed` / `profile --set` from agents, and the coder's first call after `scoping.md` changed (`explain next` passes) |
 
 `plan check` defaults to `plan.md` in the repository root and writes nothing.

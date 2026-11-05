@@ -77,14 +77,14 @@ function comment(text: string, name: string): vscode.Comment {
 
 /** Opens one file's diff in the left editor group, so the coder's terminal on the right stays visible. With a
  * line, the cursor goes to that line of the new version. */
-export async function openFile(commit: Show, file: string, notes: Notes, line?: number): Promise<void> {
+export async function openFile(commit: Show, file: string, notes: Notes, line?: number, keep = false): Promise<void> {
   notes.show(commit, file);
   const title = `${file} (${commit.commit.slice(0, 7)} #${commit.step})`;
   const right = fileAt(commit.commit, file);
   const selection = line ? new vscode.Range(line - 1, 0, line - 1, 0) : undefined;
   await vscode.commands.executeCommand("vscode.diff", fileAt(commit.parent, file), right, title, {
     viewColumn: vscode.ViewColumn.One,
-    preview: true,
+    preview: !keep,
     preserveFocus: !line,
     selection,
   });

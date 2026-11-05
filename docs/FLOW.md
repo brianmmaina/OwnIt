@@ -344,6 +344,18 @@ current branch when it is an explain branch.
 - **Layout, third pass** (Brian). Coder terminal in the bottom panel; Explainer chat as the right editor column;
   diff in the middle; the Explain sidebar is widened once so Review has room.
 
+- **Start flow, reading gate, approval quiz** (Davide). The sidebar asks *New feature* or *Continue a feature*
+  (`explain features`; "no features yet" when there are none). On first use in a repo it asks for the interview
+  profile and explains both (`explain profile --set`, written to `.explain/profile.md`). grill-me then runs in the
+  Explainer chat, not a terminal: open answer on the codebase first, then its private analysis, then the feature,
+  Gate 1 (`explain spec`), a skeptical interview, and the draft plan (`explain plan save`), which the sidebar shows
+  with **Approve plan**. That button is Gate 2 (`explain seed`, now engineer-only through the hook); `scoping.md`
+  gets the spec summary and the plan. In review, every changed file opens in its own tab and Approve unlocks only
+  after each is scrolled to its end (Patch and Reject work at once). Approve then starts a quiz in the chat:
+  multiple choice aimed at the engineer's blind spots (the spec, their feedback, the codebase), an open question
+  after every miss until it is understood; the explainer records the result (`explain quiz`) and the panel records
+  the approval only on a pass. Colors and rules live in `vscode/media/theme.css` and `docs/THEME.md`.
+
 ## Code impact
 
 What MVP1 does to each part of the repo. Deferred items stay as they are until after MVP1.

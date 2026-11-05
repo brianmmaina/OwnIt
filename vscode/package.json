@@ -2,7 +2,7 @@
   "name": "explain-vscode",
   "displayName": "Explain",
   "description": "Review agent-written code commit by commit, with explanations.",
-  "version": "0.0.1",
+  "version": "0.0.14",
   "publisher": "explain-lab",
   "private": true,
   "license": "MIT",
@@ -14,9 +14,7 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "workspaceContains:.explain/config.json",
-    "onView:explain.commits",
-    "onView:explain.review"
+    "onStartupFinished"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -54,6 +52,11 @@
       {
         "command": "explain.init",
         "title": "Initialize Repository",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.gitInit",
+        "title": "Set Up Git and Explain in This Folder",
         "category": "Explain"
       },
       {
@@ -130,6 +133,12 @@
         "command": "explain.replyNote",
         "title": "Ask the Explainer",
         "category": "Explain"
+      },
+      {
+        "command": "explain.settings",
+        "title": "Settings",
+        "category": "Explain",
+        "icon": "$(gear)"
       }
     ],
     "configuration": {
@@ -138,12 +147,45 @@
         "explain.pythonPath": {
           "type": "string",
           "default": "",
-          "description": "Python 3.10+ with explain-core installed. Empty: run `explain` from PATH."
+          "description": "Python 3.10+ with explain-core installed, for working on the core. Empty: use the core bundled in the extension."
         },
         "explain.claudePath": {
           "type": "string",
           "default": "",
           "description": "Claude Code executable for the agents. Empty: `claude` from PATH."
+        },
+        "explain.agent": {
+          "type": "string",
+          "enum": [
+            "claude-code"
+          ],
+          "enumDescriptions": [
+            "Claude Code (the only one supported so far)"
+          ],
+          "default": "claude-code",
+          "description": "The agent tool that runs grill-me, the explainer and the coder."
+        },
+        "explain.coderModel": {
+          "type": "string",
+          "enum": [
+            "default",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "default": "default",
+          "description": "Model for the coder. default: whatever Claude Code is set to."
+        },
+        "explain.explainerModel": {
+          "type": "string",
+          "enum": [
+            "default",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "default": "default",
+          "description": "Model for grill-me, the explainer and the quiz. default: whatever Claude Code is set to."
         }
       }
     },
@@ -173,6 +215,11 @@
           "command": "explain.refresh",
           "when": "view == explain.commits",
           "group": "navigation@5"
+        },
+        {
+          "command": "explain.settings",
+          "when": "view == explain.commits",
+          "group": "navigation@6"
         },
         {
           "command": "explain.start",
@@ -217,8 +264,9 @@
   },
   "scripts": {
     "compile": "tsc --noEmit -p . && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
-    "package": "vsce package",
-    "test": "esbuild test/events.test.ts --bundle --platform=node --outfile=out/events.test.js && node --test out/events.test.js"
+    "package": "npm run compile && npm run bundle-core && vsce package --no-dependencies",
+    "test": "esbuild test/events.test.ts --bundle --platform=node --outfile=out/events.test.js && node --test out/events.test.js",
+    "bundle-core": "node scripts/bundle-core.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
@@ -226,5 +274,9 @@
     "esbuild": "^0.21.0",
     "typescript": "^5.4.0",
     "@vscode/vsce": "^2.26.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/brianmmaina/explain"
   }
 }

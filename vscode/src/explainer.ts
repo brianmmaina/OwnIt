@@ -2,6 +2,7 @@
 // agents"). Messages go in and events come out as stream-json; the Explainer view shows them as a chat.
 // It may read, and run only the explain and git commands below: no edits, no MCP servers, nothing that asks.
 import { ChildProcess, spawn } from "child_process";
+import { agent } from "./core";
 import * as vscode from "vscode";
 
 export const TOOLS = ["Read", "Grep", "Glob", "Bash"];
@@ -13,11 +14,32 @@ export const ALLOWED = [
   "Bash(explain show:*)",
   "Bash(explain explanation:*)",
   "Bash(explain interview:*)",
+  "Bash(explain quiz:*)",
   "Bash(git show:*)",
   "Bash(git log:*)",
   "Bash(git diff:*)",
   "Bash(git rev-parse:*)",
 ];
+
+/** grill-me, before the gate: reads the codebase and hands the spec and plan to the core. It cannot write files,
+ * and the hook keeps it off `explain seed` and `explain profile --set` (the engineer's). */
+export const PLANNER_ALLOWED = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Bash(explain profile:*)",
+  "Bash(explain spec:*)",
+  "Bash(explain plan save:*)",
+  "Bash(explain plan check:*)",
+  "Bash(explain plan show:*)",
+  "Bash(git log:*)",
+  "Bash(git ls-files:*)",
+  "Bash(git show:*)",
+  "Bash(git rev-parse:*)",
+];
+
+/** Which agent the chat is talking to: grill-me while the feature is planned, the explainer once it is seeded. */
+export type Role = "planner" | "explainer";
 
 import { Message, parseEvent } from "./events";
 
@@ -33,6 +55,7 @@ export class Explainer {
   private waiting: Turn[] = [];
   readonly messages: Message[] = [];
   feature?: string;
+  role: Role = "explainer";
   private changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
 
@@ -54,29 +77,36 @@ export class Explainer {
     return this.waiting[0]?.label ?? "";
   }
 
-  /** Starts (or resumes) the explainer for `feature` in the main checkout. */
-  start(feature: string, cwd: string): void {
-    if (this.proc && this.feature === feature) {
+  /** workspaceState keys for this agent's session and chat. The explainer's keep their old names. */
+  private key(what: "session" | "chat", feature = this.feature, role = this.role): string {
+    return role === "planner" ? `explain.${what}.plan.${feature}` : `explain.${what}.${feature}`;
+  }
+
+  /** Starts (or resumes) the explainer, or grill-me, for `feature` in the main checkout. */
+  start(feature: string, cwd: string, role: Role = "explainer"): void {
+    if (this.proc && this.feature === feature && this.role === role) {
       return;
     }
     this.stop();
     this.feature = feature;
+    this.role = role;
     this.messages.length = 0;
-    const session = this.state.get<string>(`explain.session.${feature}`);
+    const session = this.state.get<string>(this.key("session"));
     if (session) {
       // The conversation so far, so a reload does not empty the chat.
-      this.messages.push(...this.state.get<Message[]>(`explain.chat.${feature}`, []));
+      this.messages.push(...this.state.get<Message[]>(this.key("chat"), []));
     }
-    const claude = vscode.workspace.getConfiguration("explain").get<string>("claudePath") || "claude";
+    const { command: claude, explainerModel } = agent();
     const args = [
       "-p",
       "--input-format", "stream-json",
       "--output-format", "stream-json",
       "--verbose",
       "--permission-mode", "dontAsk",
+      ...(explainerModel ? ["--model", explainerModel] : []),
       "--strict-mcp-config",
       "--tools", ...TOOLS,
-      "--allowedTools", ...ALLOWED,
+      "--allowedTools", ...(role === "planner" ? PLANNER_ALLOWED : ALLOWED),
       ...(session ? ["--resume", session] : []),
     ];
     this.log.appendLine(`starting: ${claude} ${args.join(" ")}`);
@@ -95,6 +125,9 @@ export class Explainer {
     });
     if (session) {
       this.changed.fire();
+    } else if (role === "planner") {
+      this.push({ role: "info", text: `Planning ${feature} with grill-me.` });
+      this.write(`/grill-me ${feature}`, { label: "Starting the interview…" });
     } else {
       this.push({ role: "info", text: `Explainer started for ${feature}.` });
       this.write(`/explain-review ${feature}`, { quiet: true, label: "Getting ready…" });
@@ -111,8 +144,8 @@ export class Explainer {
   /** Forget the saved session so the next start begins fresh. */
   reset(): void {
     if (this.feature) {
-      this.state.update(`explain.session.${this.feature}`, undefined);
-      this.state.update(`explain.chat.${this.feature}`, undefined);
+      this.state.update(this.key("session"), undefined);
+      this.state.update(this.key("chat"), undefined);
     }
     this.stop();
   }
@@ -155,7 +188,7 @@ export class Explainer {
       }
       const parsed = parseEvent(event);
       if (parsed.session && this.feature) {
-        this.state.update(`explain.session.${this.feature}`, parsed.session);
+        this.state.update(this.key("session"), parsed.session);
       }
       const quiet = this.waiting[0]?.quiet ?? false;
       parsed.messages.forEach((m) => this.messages.push(quiet || m.role === "tool" ? { ...m, quiet: true } : m));
@@ -192,7 +225,7 @@ export class Explainer {
 
   private save(): void {
     if (this.feature) {
-      this.state.update(`explain.chat.${this.feature}`, this.messages.slice(-300));
+      this.state.update(this.key("chat"), this.messages.slice(-300));
     }
   }
 }

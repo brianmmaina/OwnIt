@@ -10,3 +10,7 @@ vscode/node_modules/
 vscode/dist/
 *.vsix
 vscode/out/
+
+# bundled into the VSIX by vscode/scripts/bundle-core.js
+vscode/core/
+vscode/skills/

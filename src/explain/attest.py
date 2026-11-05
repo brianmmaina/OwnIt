@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import tempfile
 
-from explain import commits, interview, plan, scoping, state
+from explain import commits, interview, plan, quiz, scoping, state
 from explain.errors import EXIT_GIT, EXIT_STALE, EXIT_USAGE, ExplainError, utc_now
 from explain.gitops import NOTES_REF, GitRepo, push_notes
 
@@ -55,6 +55,10 @@ def _record(repo: GitRepo, feature: str, doc: dict, shas: list[str], by: str, su
         parts += [f"### {sha[:7]} step #{commits.trailers(repo, sha)['step']}: {verdict.get('action', 'no verdict')}"
                   + (f" by {verdict['by']}" if verdict.get("by") else ""), "",
                   record["explanation"] or commits.NO_EXPLANATION, ""]
+        taken = quiz.read(repo, feature, sha)
+        if taken:
+            parts += [f"Approval quiz: {taken['result']} ({taken['asked']} asked, {taken['missed']} missed). "
+                      f"{taken['summary']}", ""]
     parts += ["## scoping.md", "", scoping_text]
     return "\n".join(parts)
 

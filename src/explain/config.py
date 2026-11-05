@@ -40,7 +40,8 @@ def read_config(root: str) -> dict:
 
 def integration_branch(repo: GitRepo, config: Mapping[str, object]) -> tuple[str | None, str]:
     """(name, source): the configured integration branch, else the remote's
-    default branch (origin/HEAD), else None."""
+    default branch (origin/HEAD), else a local main or master, else the branch
+    checked out (unless it is an explain branch), else None."""
     name = config.get("integration_branch")
     if isinstance(name, str) and name:
         return name, CONFIG_RELPATH
@@ -48,8 +49,47 @@ def integration_branch(repo: GitRepo, config: Mapping[str, object]) -> tuple[str
     head = proc.stdout.strip()
     if proc.returncode == 0 and "/" in head:
         return head.split("/", 1)[1], "origin/HEAD"
+    # Not salvaged: many repos have a remote without origin/HEAD (pushed, never cloned), or no remote at all.
+    for name in ("main", "master"):
+        if repo.git("rev-parse", "--verify", "-q", f"refs/heads/{name}", check=False).returncode == 0:
+            return name, f"local {name}"
+    current = repo.git("symbolic-ref", "-q", "--short", "HEAD", check=False).stdout.strip()
+    if current and not current.startswith(("explain/", "explain-work/")):
+        return current, "current branch"
     return None, "none"
 # --- end salvaged skills/git-signoff/attest.py 777-806 ---
+
+
+SETTABLE = {"integration_branch": "target branch the PR goes to", "max_unverified": "commits the coder may be ahead (1-10)"}
+
+
+def write(root: str, changes: Mapping[str, str]) -> dict:
+    """Set keys in .explain/config.json (the settings page). Values come as
+    strings; an empty integration_branch removes it (back to the default)."""
+    data = read_config(root)
+    for key, value in changes.items():
+        if key not in SETTABLE:
+            raise ExplainError(EXIT_USAGE, f"unknown setting {key!r}; settable: {', '.join(SETTABLE)}")
+        if key == "max_unverified":
+            try:
+                number = int(value)
+            except ValueError:
+                raise ExplainError(EXIT_USAGE, f"max_unverified must be a number, got {value!r}") from None
+            if not 1 <= number <= 10:
+                raise ExplainError(EXIT_USAGE, "max_unverified must be between 1 and 10")
+            data[key] = number
+        elif value:
+            if not BRANCH_NAME_RE.match(value) or value.startswith(("explain/", "explain-work/")):
+                raise ExplainError(EXIT_USAGE, f"integration_branch must be a branch name, got {value!r}")
+            data[key] = value
+        else:
+            data.pop(key, None)
+    path = os.path.join(root, CONFIG_RELPATH)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
+    return data
 
 
 def load(root: str) -> dict:
