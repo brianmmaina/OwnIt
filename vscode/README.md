@@ -10,9 +10,19 @@ compatible) go with the PR.
 
 ## Install
 
-1. Download the `explain-vscode-<version>.vsix` file you were sent.
-2. In VS Code: **Extensions** view → `…` menu → **Install from VSIX…** → pick the file.
-3. Open the folder of a git repository and click the Explain icon in the activity bar.
+Save the `explain-vscode-<version>.tgz` file you were sent, then in a terminal, in the folder you saved it to:
+
+```bash
+npx ./explain-vscode-0.1.0.tgz
+```
+
+This needs Node.js (for `npx`). It installs Explain into VS Code; add `--insiders` for VS Code Insiders or
+`--cursor` for Cursor. Then reload VS Code, open the folder of a git repository and click the Explain icon in the
+activity bar. Explain is private: it is not on npm or the Marketplace, so please don't share the file.
+
+If the installer can't find the `code` command, it tells you how to add it. Or install by hand with the
+`explain-vscode-<version>.vsix` file: in VS Code **Extensions** view → `…` menu → **Install from VSIX…** → pick the
+file.
 
 The first time, Explain checks what it needs and offers a button for each missing piece:
 

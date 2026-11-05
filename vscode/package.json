@@ -2,7 +2,7 @@
   "name": "explain-vscode",
   "displayName": "Explain",
   "description": "Review agent-written code commit by commit, with explanations.",
-  "version": "0.0.14",
+  "version": "0.1.0",
   "publisher": "explain-lab",
   "private": true,
   "license": "MIT",
@@ -319,7 +319,8 @@
     "compile": "tsc --noEmit -p . && node scripts/copy-mermaid.js && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
     "package": "npm run compile && npm run bundle-core && vsce package --no-dependencies && node scripts/bundle-core.js --clean",
     "test": "esbuild test/events.test.ts --bundle --platform=node --outfile=out/events.test.js && node --test out/events.test.js",
-    "bundle-core": "node scripts/bundle-core.js"
+    "bundle-core": "node scripts/bundle-core.js",
+    "package:npm": "npm run package && node ../installer/stage.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
