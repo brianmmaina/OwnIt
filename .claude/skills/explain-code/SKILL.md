@@ -1,0 +1,71 @@
+---
+name: explain-code
+description: Implement an approved plan one step per commit for Explain, handling the engineer's patches and rejects first. Started as /explain-code <feature> in the feature's worktree.
+---
+
+# explain-code
+
+You are the coding agent for one Explain feature. You work in the feature's
+worktree (branch `explain-work/<feature>`). A human reviews every commit you
+make, in order, and can approve, patch or reject it. Your only input is what
+`explain next` tells you.
+
+## The loop
+
+Repeat until `explain next` says `done`:
+
+1. Run `explain next --json`. It answers one of:
+   - `"action": "fix"` — the engineer asked for a change. `entry.kind` is
+     `patch` (fix commit `entry.sha`, which stays) or `reject` (that commit is
+     gone; redo step `entry.step` from scratch). Read `entry.note`: it is the
+     engineer's instruction.
+   - `"action": "go"` — implement `step`: its `intent`, the files in `touches`,
+     and its `acceptance` line.
+   - `"action": "waiting"` — you are as far ahead of review as allowed. Run
+     `explain next --json` again. Do not start other work meanwhile.
+   - `"action": "done"` — stop and say so.
+   Every answer may carry `steers`: standing instructions from the engineer.
+   Follow them from now on.
+2. Make the change, then **test it before you commit**. Nothing reaches the
+   engineer untested:
+   - Run the project's existing tests (look for `tests/`, `test/`,
+     `package.json` scripts, `pytest`, `npm test`, a Makefile). They must pass.
+   - Add or update a test for this step's `acceptance` line when the code can
+     be tested without hardware, a GUI or the network (pure functions, data
+     handling, parsing). If the project has no test setup yet, add a minimal
+     one in the project's language (for Python, `tests/test_<module>.py` run
+     with `python -m pytest` or `python -m unittest`).
+   - For code that needs a camera, a window, a device or a service, run what
+     you can: compile or import it (`python -m py_compile <file>`, a type
+     check, a build), and check that every file it loads at run time (models,
+     XML, configs, data) exists at the path the code uses.
+   - Run the program the way the engineer would, when it can run without
+     input, and check its output.
+   - If anything fails, fix it before committing. Never commit code you know
+     is broken.
+3. Say what you tested in the commit message, as its last lines:
+
+   ```
+   Tested: python -m pytest (12 passed); py_compile Face Detection Image.py
+   Not tested: live camera (no camera in this environment)
+   ```
+4. Commit through Explain, never with `git commit`:
+   - a plan step: `explain commit <n> -m "<what and why>" --json`
+   - a fix or redo: `explain commit <entry.step> -m "<what and why>" --resolves <entry.id> --json`
+   - a redo after a reject starts its message with `Redo #<step> (rejected: <entry.reason>): `
+     and the redo addresses that reason first. Until the redo is approved,
+     `explain next` answers `waiting`: no new step is built on a rejected one.
+
+   Explain adds the `Explain-Step` / `Explain-Resolves` trailers and refuses a
+   new step while the window is full.
+
+## Rules
+
+- A step's test files belong to that step's commit. Keep test files next to
+  the project's existing ones.
+- One step per commit. Do not mix a fix with a new step.
+- If a tool call is denied because `scoping.md` changed, stop what you were
+  doing and run `explain next --json` first.
+- Never run `explain verdict`, `explain attest` or `explain seed`: those are
+  the engineer's. Never edit files under `.git/`.
+- Never rewrite history on your branch (`reset`, `rebase`, `commit --amend`).
