@@ -18,6 +18,7 @@ from explain import (
     coder,
     commits,
     config,
+    drafts,
     engineer,
     gitops,
     harness,
@@ -26,7 +27,6 @@ from explain import (
     install,
     interview,
     plan,
-    planning,
     profiles,
     quiz,
     scoping,
@@ -154,7 +154,7 @@ def _seed(args):
     if path != os.path.join(shared, state.PLAN_FILE):
         with open(os.path.join(shared, state.PLAN_FILE), "w", encoding="utf-8") as fh:
             fh.write(text)
-    spec = _read(os.path.abspath(args.spec), "spec") if args.spec else planning.read_spec(shared)
+    spec = _read(os.path.abspath(args.spec), "spec") if args.spec else drafts.read_spec(shared)
     result = {"scoping": scoping.seed(shared, text, spec), "plan_rev": plan.revision(text), "spec": bool(spec.strip())}
     return result, f"seeded {feature}: the coder can start"
 
@@ -195,7 +195,7 @@ def _has_hook(root: str) -> bool:
 
 def _features(args):
     repo = _repo()
-    result = {"features": planning.features(repo, _settings(repo))}
+    result = {"features": drafts.features(repo, _settings(repo))}
     lines = [f"{f['name']:<20} {f['stage']:<9} {f['title'] or ''}" for f in result["features"]]
     return result, "\n".join(lines) or "no features in this repository yet"
 
@@ -212,7 +212,7 @@ def _profile(args):
 def _spec(args):
     repo = _repo()
     feature = state.feature_from(repo, args.feature)
-    result = planning.save_spec(state.shared_dir(repo, feature), sys.stdin.read())
+    result = drafts.save_spec(state.shared_dir(repo, feature), sys.stdin.read())
     return result, f"spec saved for {feature}"
 
 
@@ -230,14 +230,14 @@ def _plan_check(args):
 def _plan_save(args):
     repo = _repo()
     feature = state.feature_from(repo, args.feature)
-    result = planning.save_plan(state.shared_dir(repo, feature), sys.stdin.read())
+    result = drafts.save_plan(state.shared_dir(repo, feature), sys.stdin.read())
     return result, f"plan saved for {feature}: {result['steps']} step(s); waiting for the engineer to approve it"
 
 
 def _plan_show(args):
     repo = _repo()
     feature = state.feature_from(repo, args.feature)
-    result = {"feature": feature, **planning.draft(state.shared_dir(repo, feature))}
+    result = {"feature": feature, **drafts.draft(state.shared_dir(repo, feature))}
     steps = (result["plan"] or {}).get("steps", [])
     return result, "\n".join(f"#{s['number']} {s['title']}" for s in steps) or (result["error"] or "no plan yet")
 
