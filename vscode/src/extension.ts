@@ -8,7 +8,9 @@ import * as vscode from "vscode";
 import * as c from "./cli";
 import { Notes, GitFiles, openCompare, openFile, SCHEME } from "./diff";
 import { aboutEngineer, agent, bundled, check, checked, PROFILES, setup, you } from "./core";
-import { Explainer } from "./explainer";
+// Not the same "agent": core's agent() reads Claude Code's command and models from settings; the ./agent module
+// is the Explainer class, the running Claude Code session behind the chat and the background writer.
+import { Explainer } from "./agent";
 import { ChatPanel, filesColumn, SettingsPanel, View } from "./views";
 
 const POLL_MS = 3000;
@@ -48,7 +50,7 @@ let chatView: ChatPanel;
 let settingsView: SettingsPanel;
 let planningBusy = false; // the last busy state the planning view was drawn with
 let explainer: Explainer;
-let writer: Explainer; // explains new commits in the background (see Role in explainer.ts)
+let writer: Explainer; // explains new commits in the background (see Role in agent.ts)
 let notes: Notes;
 
 // The last lines of Explain's log and its errors, for "Report a problem".
