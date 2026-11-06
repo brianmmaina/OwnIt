@@ -316,10 +316,10 @@
     }
   },
   "scripts": {
-    "compile": "tsc --noEmit -p . && node scripts/copy-mermaid.js && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
-    "package": "npm run compile && npm run bundle-core && vsce package --no-dependencies && node scripts/bundle-core.js --clean",
+    "compile": "tsc --noEmit -p . && node scripts/mermaid.js && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
+    "package": "npm run compile && npm run bundle-core && vsce package --no-dependencies && node scripts/bundle.js --clean",
     "test": "esbuild test/events.test.ts --bundle --platform=node --outfile=out/events.test.js && node --test out/events.test.js",
-    "bundle-core": "node scripts/bundle-core.js",
+    "bundle-core": "node scripts/bundle.js",
     "package:npm": "npm run package && node ../installer/stage.js"
   },
   "devDependencies": {

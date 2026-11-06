@@ -11,7 +11,7 @@ vscode/dist/
 *.vsix
 vscode/out/
 
-# bundled into the VSIX by vscode/scripts/bundle-core.js
+# bundled into the VSIX by vscode/scripts/bundle.js
 vscode/core/
 vscode/skills/
 vscode/media/mermaid.min.js
