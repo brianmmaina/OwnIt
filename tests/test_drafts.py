@@ -2,12 +2,14 @@
 seeding scoping.md with both, and the list of features to continue (docs/FLOW.md cards 1-3)."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
 from test_flow import run
 
-from explain import scoping, state
+from explain import drafts, scoping, state
+from explain.errors import EXIT_USAGE, ExplainError
 from explain.gitops import GitRepo
 from helpers import git, init_repo
 
@@ -89,6 +91,64 @@ def test_spec_cannot_fake_a_section(repo):
     assert run("spec", "--feature", "tags", stdin="fine\n## Open\nsneaky\n")["ok"] is False
 
 
+def test_spec_and_plan_are_refused_for_an_unknown_feature(tmp_path):
+    missing = str(tmp_path / "nope")
+    for save in (drafts.save_spec, drafts.save_plan):
+        with pytest.raises(ExplainError, match="no such feature") as exc:
+            save(missing, SPEC if save is drafts.save_spec else PLAN)
+        assert exc.value.code == EXIT_USAGE
+    assert not os.path.exists(missing)
+
+
+def test_cli_refuses_a_spec_or_plan_for_a_feature_never_started(repo):
+    assert run("spec", "--feature", "ghost", stdin=SPEC)["code"] == 2
+    assert run("plan", "save", "--feature", "ghost", stdin=PLAN)["code"] == 2
+    assert not shared(repo, "ghost").exists()  # no stray feature folder is left behind
+
+
+def test_an_empty_spec_is_refused_and_nothing_is_written(tmp_path):
+    for text in ("", "\n\n", "   \n\t\n"):
+        with pytest.raises(ExplainError, match="empty"):
+            drafts.save_spec(str(tmp_path), text)
+    assert not (tmp_path / drafts.SPEC_FILE).exists()
+
+
+def test_save_plan_ends_the_file_with_one_newline(tmp_path):
+    drafts.save_plan(str(tmp_path), PLAN.rstrip("\n"))
+    assert (tmp_path / state.PLAN_FILE).read_text(encoding="utf-8") == PLAN.rstrip("\n") + "\n"
+
+
+def test_an_invalid_plan_does_not_replace_the_saved_one(tmp_path):
+    drafts.save_plan(str(tmp_path), PLAN)
+    with pytest.raises(ExplainError):
+        drafts.save_plan(str(tmp_path), "# Plan: x\n\n## #1 wrong start\n- intent: y\n")
+    assert (tmp_path / state.PLAN_FILE).read_text(encoding="utf-8") == PLAN
+
+
+def test_read_spec_is_empty_when_there_is_none(tmp_path):
+    assert drafts.read_spec(str(tmp_path)) == ""
+    assert drafts.read_spec(str(tmp_path / "nope")) == ""
+
+
+def test_draft_without_a_plan_reports_only_the_spec(tmp_path):
+    assert drafts.draft(str(tmp_path)) == {"plan": None, "spec": False, "error": None}
+    drafts.save_spec(str(tmp_path), SPEC)
+    assert drafts.draft(str(tmp_path)) == {"plan": None, "spec": True, "error": None}
+
+
+def test_draft_reports_why_a_damaged_plan_has_no_steps(tmp_path):
+    (tmp_path / state.PLAN_FILE).write_text("# Plan: x\n\nno steps here\n", encoding="utf-8")
+    shown = drafts.draft(str(tmp_path))
+    assert shown["plan"] is None and shown["spec"] is False
+    assert isinstance(shown["error"], str) and shown["error"]
+
+
+def test_draft_without_a_title_is_untitled(tmp_path):
+    (tmp_path / state.PLAN_FILE).write_text(PLAN.replace("# Plan: Tags for notes", "# Tags"), encoding="utf-8")
+    shown = drafts.draft(str(tmp_path))
+    assert shown["error"] is None and shown["plan"]["title"] == "untitled"
+
+
 # --- scoping.md with and without a spec --------------------------------------------
 
 
@@ -118,6 +178,34 @@ def test_features_lists_each_with_its_stage(repo):
     found = {f["name"]: f for f in run("features")["features"]}
     assert found["tags"]["stage"] == "coding" and found["tags"]["title"] == "Tags for notes"
     assert found["search"]["stage"] == "planning" and found["search"]["title"] == "Tags for notes"
+
+
+def test_features_skips_folders_that_are_not_features(repo):
+    run("start", "tags")
+    root = shared(repo).parent
+    (root / "Not_A_Feature").mkdir()
+    (root / "Not_A_Feature" / state.TARGET_FILE).write_text("main abc\n")
+    (root / "notstarted").mkdir()  # no target file: never started
+    (root / "stray.txt").write_text("x")
+    assert [f["name"] for f in run("features")["features"]] == ["tags"]
+
+
+def test_features_still_lists_a_feature_with_a_damaged_scoping_md(repo):
+    run("start", "tags")
+    run("plan", "save", "--feature", "tags", stdin=PLAN)
+    run("seed", "--feature", "tags")
+    (shared(repo) / "scoping.md").write_text("# Scoping: broken\n", encoding="utf-8")
+    assert run("features")["features"] == [{"name": "tags", "stage": "coding", "title": None}]
+
+
+def test_features_are_newest_first_and_a_bad_plan_has_no_title(repo):
+    run("start", "old")
+    run("start", "new")
+    os.utime(shared(repo, "old") / state.TARGET_FILE, (1_000_000, 1_000_000))
+    (shared(repo, "new") / state.PLAN_FILE).write_text("not a plan\n", encoding="utf-8")
+    found = run("features")["features"]
+    assert [f["name"] for f in found] == ["new", "old"]
+    assert found[0] == {"name": "new", "stage": "planning", "title": None}
 
 
 # --- settings and the target-branch fallback -----------------------------------------

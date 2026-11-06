@@ -17,9 +17,13 @@ from explain.gitops import GitRepo, git_common_dir
 SPEC_FILE = "spec.md"
 
 
-def _unseeded(shared: str, what: str) -> None:
+def _started(shared: str) -> None:
+    # checked before lock.locked, which creates the directory it locks
     if not os.path.isdir(shared):
         raise ExplainError(EXIT_USAGE, "no such feature; run explain start first")
+
+
+def _unseeded(shared: str, what: str) -> None:
     if os.path.exists(scoping.path(shared)):
         raise ExplainError(EXIT_USAGE, f"this feature is already seeded; the {what} is fixed after the gate. "
                                        "Use a patch or steer instead.")
@@ -28,6 +32,7 @@ def _unseeded(shared: str, what: str) -> None:
 def save_plan(shared: str, text: str) -> dict:
     """Validate and store the draft plan.md. Returns {"path", "plan_rev", "steps"}."""
     steps = plan.parse(text)  # refuses an invalid plan before anything is written
+    _started(shared)
     with lock.locked(shared):
         _unseeded(shared, "plan")
         target = os.path.join(shared, state.PLAN_FILE)
@@ -40,6 +45,7 @@ def save_spec(shared: str, text: str) -> dict:
     text = scoping.check_spec(text)
     if not text.strip():
         raise ExplainError(EXIT_USAGE, "the spec summary is empty")
+    _started(shared)
     with lock.locked(shared):
         _unseeded(shared, "spec")
         target = os.path.join(shared, SPEC_FILE)
