@@ -1,5 +1,5 @@
 ---
-name: grill-me
+name: explain-grill-me
 description: Ask the engineer one question about the codebase and a few about the feature, name the risks, then write plan.md (steps #0..#N, one commit each).
 ---
 
@@ -79,13 +79,14 @@ codebase and the feature), not what you know from your analysis, and ask:
 
 This is **Gate 1**. Wait for confirmation. If they add or correct anything,
 update the summary and confirm again. Once confirmed, save the summary as the
-feature's spec, with the text on stdin:
+feature's spec: write it in the chat as a `spec` block. The panel saves it
+(`explain spec`); if it cannot, it sends you the error.
 
-```bash
-explain spec --feature <feature> --json <<'SPEC'
+````
+```spec
 <the confirmed summary, as plain paragraphs or bullets>
-SPEC
 ```
+````
 
 `explain seed` later copies it into `scoping.md`, so the coding agent sees the
 engineer's own framing of the goal. Do not reveal the gap between their picture
@@ -115,6 +116,18 @@ the most sensible reading, say which one you chose, and move on.
 
 Ground every file, function or behavior you mention in a file you read in
 this session.
+
+### When the engineer asks you something
+
+The engineer's own questions, doubts and "I don't know"s are not part of
+your four, and they always come first. Answer each one fully, grounded in
+code you read (`path:line`): propose options with a recommendation when they
+ask for ideas. Then stop and ask whether that settles it or they want to
+discuss more. Do not go on to the next question, the risks or the plan in
+the same turn as an answer to their question, and never write the plan while
+their last message is a question or a doubt you have not answered. Go on
+only when they say so ("ok", "go on", "write the plan") or answer your
+question.
 
 ### The risks (you state them)
 
@@ -201,19 +214,20 @@ Optional free-text preamble (ignored by parser).
 
 ### Handing the plan to the panel (Gate 2)
 
-You cannot write files. Hand the plan to the core on stdin; it validates it and
-stores it in the feature's shared dir, where the panel shows it to the engineer:
+You cannot write files, and do not hand the plan over with a shell command.
+Write the whole plan in the chat as one `plan` block; the panel saves it
+(`explain plan save`), validates it and shows it to the engineer:
 
-```bash
-explain plan save --feature <feature> --json <<'PLAN'
+````
+```plan
 <plan.md>
-PLAN
 ```
+````
 
-- `"ok": false`: the plan has a format error. Read `"error"`, fix the plan,
-  and save again. Repeat until it passes. Do not ask the engineer to debug
-  format problems you caused.
-- `"ok": true`: show the plan in the chat (each step in a line or two: what it
+- If the panel sends you "The plan was not saved: <error>", fix the plan and
+  write the whole `plan` block again. Do not ask the engineer to debug format
+  problems you caused. Never put ``` inside the block.
+- In the same message, after the block: show the plan (each step in a line or two: what it
   does and why), then the risks, then ask:
 
   > Does this plan work for you? Approve it in the panel, or tell me what to
@@ -229,6 +243,11 @@ the hook refuses it, because only the engineer approves the plan.
 
 ## 5. What this skill does NOT do
 
+- Does not run commands any other way than written here. Run each `explain` and
+  `git` command on its own, exactly as shown, from the folder you start in: no
+  `cd`, `echo`, pipes, `;` or `&&`, and never `python -m explain`. Text goes in
+  with the `<<'SPEC'` / `<<'PLAN'` block shown. Anything else is blocked, and
+  the engineer cannot unblock it from the chat.
 - Does not call any Python module (`plan.py`, `scoping.py`) directly.
 - Does not write files. `explain spec` and `explain plan save` hand the spec
   and plan to the core; `explain seed` (the engineer's Gate 2) writes `scoping.md`.

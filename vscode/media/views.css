@@ -13,6 +13,7 @@ button.danger { color: var(--ex-error); }
 a { color: var(--ex-link); text-decoration: none; }
 textarea { width: 100%; box-sizing: border-box; background: var(--ex-input-bg); color: var(--ex-input-fg); border: 1px solid var(--ex-input-border); font: inherit; padding: 4px 6px; resize: vertical; }
 textarea:focus { outline: 1px solid var(--ex-focus); }
+textarea { border-radius: 6px; }
 .heading { margin: 10px 0 4px; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ex-muted); }
 
 .tag { display: inline-block; font-size: 0.8em; padding: 0 5px; border-radius: var(--ex-radius); margin-left: 4px; white-space: nowrap; background: var(--ex-badge-bg); color: var(--ex-badge-fg); }
@@ -90,7 +91,9 @@ blockquote { margin: 6px 0; padding: 4px 8px; border-left: 3px solid var(--ex-qu
 .msg.quiet { opacity: 0.7; }
 .progress { font-size: 0.85em; color: var(--ex-next); margin-bottom: 2px; }
 .composer { display: flex; gap: 6px; align-items: flex-end; }
-.composer textarea { flex: 1 1 auto; }
+.composer textarea { flex: 1 1 auto; min-height: 4.5em; max-height: 40vh; overflow-y: auto; resize: none;
+  border-radius: 10px; padding: 8px 10px; line-height: 1.4; }
+.composer button { border-radius: 10px; }
 
 /* Coder banner, legend, reject preview, entry progress, fix banner, sticky actions, suggested notes */
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; padding: 6px 8px; border-radius: var(--ex-radius-lg);
@@ -232,3 +235,31 @@ body[data-view="settings"] { padding: 0 24px 24px; }
 /* Review sits below the commit graph in the same view. */
 .review-pane { border-top: 1px solid var(--ex-border); margin-top: 10px; padding-top: 8px; }
 .review-pane:empty { display: none; }
+
+/* Approval quiz: the true/false card in the chat and the round's dots in the Review view. */
+.card.quiz-tf .tf-explanation { margin-bottom: 4px; }
+.card.quiz-tf .tf-where { margin-bottom: 4px; opacity: 0.85; }
+.card.quiz-tf .card.quiz { border: none; padding: 0; margin: 0; }
+.card.quiz-tf .options { flex-direction: row; }
+.quiz-progress { margin-bottom: 4px; }
+.quiz-dots { display: inline-flex; gap: 3px; vertical-align: middle; margin-left: 4px; }
+.quiz-dot { width: 14px; height: 6px; border-radius: 3px; border: 1px solid var(--vscode-focusBorder); box-sizing: border-box; }
+.quiz-dot.right { background: var(--vscode-testing-iconPassed, #3fb950); border-color: transparent; }
+.quiz-dot.wrong { background: var(--vscode-testing-iconFailed, #f85149); border-color: transparent; }
+
+/* Chat bubbles: yours on the right in the accent colour, the explainer's on the left, each with a small tail. */
+.log { gap: 10px; padding: 8px 4px; }
+.msg.you, .msg.explainer { position: relative; padding: 8px 12px; border-radius: 14px; line-height: 1.45;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.msg.you { max-width: 80%; background: var(--ex-button-bg); color: var(--ex-button-fg); border-bottom-right-radius: 4px; }
+.msg.explainer { max-width: 88%; border-bottom-left-radius: 4px; }
+.msg.you a { color: inherit; text-decoration: underline; }
+.msg.explainer.loading { box-shadow: none; }
+
+/* Quiz progress: one pill per question. */
+.tf-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.tf-progress .pills { display: inline-flex; gap: 4px; }
+.pill-dot { width: 18px; height: 8px; border-radius: 4px; border: 1px solid var(--vscode-descriptionForeground, #888); box-sizing: border-box; }
+.pill-dot.right { background: var(--vscode-testing-iconPassed, #3fb950); border-color: transparent; }
+.pill-dot.wrong { background: var(--vscode-testing-iconFailed, #f85149); border-color: transparent; }
+.pill-dot.current { border: 2px solid var(--vscode-focusBorder, #3794ff); }

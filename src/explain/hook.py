@@ -28,6 +28,13 @@ from explain.gitops import GitRepo
 
 HUMAN_ONLY = re.compile(r"\bexplain\s+(verdict|attest|discard|allow|seed|profile\s+--set)\b")
 READS_SCOPING = re.compile(r"\bexplain\s+next\b")
+# An explain command wrapped so that it no longer starts with `explain ...`: the allow rules of the planner and the
+# explainer (`Bash(explain spec:*)`, ...) only match a command that starts with it, so these are refused anyway.
+WRAPPED_EXPLAIN = re.compile(r"(^\s*cd\s[^\n]*?(&&|;)\s*explain\s)|(\|\s*explain\s)|(\b(python[0-9.]*|py)(\s+-\d+)?\s+-m\s+explain\b)")
+RUN_AS_WRITTEN = ("Run Explain's commands on their own, exactly as your skill writes them, from the folder you are in: "
+                  "for example `explain spec --feature <feature> --json <<'SPEC'`, then the text, then a line `SPEC`. "
+                  "No cd, echo, pipes, ; or &&, and not python -m explain: those are refused in this session. "
+                  "Do not ask the engineer to change permissions; run the command again in that form.")
 
 
 def _deny(reason: str) -> dict:
@@ -115,14 +122,32 @@ def _scoping_changed(cwd: str) -> str | None:
     return "\n".join(lines) or "(no open entries)"
 
 
+EXPLAIN_HEREDOC = re.compile(r"^\s*explain\s[^\n]*<<-?\s*(['\"]?)(\w+)\1\s*\n(.*)\n\s*\2\s*$", re.S)
+
+
+def _command_line(command: str) -> str:
+    """The part of a command that runs. For `explain spec ... <<'SPEC'` + text + `SPEC` and nothing after it, only
+    its first line: the text is the engineer's spec or plan handed to explain, which may well mention
+    `explain seed` or `explain verdict`, not commands. A heredoc fed to anything else (bash, sh) is checked whole."""
+    match = EXPLAIN_HEREDOC.match(command)
+    if not match or any(line.strip() == match.group(2) for line in match.group(3).split("\n")):
+        return command  # no such heredoc, or its tag closes earlier and more commands follow: check it all
+    return command.split("\n", 1)[0]
+
+
 def decide(payload: dict) -> dict | None:
     if payload.get("hook_event_name", "PreToolUse") != "PreToolUse":
         return None
     try:
         command = (payload.get("tool_input") or {}).get("command", "") if payload.get("tool_name") == "Bash" else ""
+        command = _command_line(command)
         if HUMAN_ONLY.search(command):
             return _deny("Only the engineer approves the plan, records verdicts, attests, discards features, picks "
                          "the profile and changes what the coder may run. Ask them to do it themselves.")
+        if payload.get("permission_mode") == "dontAsk" and WRAPPED_EXPLAIN.search(command):
+            # The planner and the explainer run in dontAsk mode (the coder does not): say how to fix the call,
+            # instead of Claude Code's bare "permission denied" that makes them ask the engineer for permissions.
+            return _deny(RUN_AS_WRITTEN)
         if READS_SCOPING.search(command):
             return None
         changed = _scoping_changed(payload.get("cwd") or os.getcwd())

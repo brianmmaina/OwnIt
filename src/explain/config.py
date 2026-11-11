@@ -17,6 +17,7 @@ DEFAULTS = {
     "require_quiz": True,  # approve needs a passed quiz for that commit (explain verdict --force overrides)
     "test_command": None,  # what `explain test` runs at a commit; None: guessed (testing.command_for)
     "test_timeout": 300,  # seconds
+    "quiz_questions": 5,  # true/false questions in each commit's first quiz round (3-10)
 }
 
 
@@ -62,7 +63,7 @@ def integration_branch(repo: GitRepo, config: Mapping[str, object]) -> tuple[str
 # --- end salvaged skills/git-signoff/attest.py 777-806 ---
 
 
-SETTABLE = ("integration_branch", "max_unverified", "require_quiz", "test_command", "test_timeout")
+SETTABLE = ("integration_branch", "max_unverified", "require_quiz", "test_command", "test_timeout", "quiz_questions")
 
 
 def write(root: str, changes: Mapping[str, str]) -> dict:
@@ -84,6 +85,10 @@ def write(root: str, changes: Mapping[str, str]) -> dict:
         elif key == "test_timeout":
             if not value.isdigit() or not 10 <= int(value) <= 3600:
                 raise ExplainError(EXIT_USAGE, "test_timeout must be a number of seconds between 10 and 3600")
+            data[key] = int(value)
+        elif key == "quiz_questions":
+            if not value.isdigit() or not 3 <= int(value) <= 10:
+                raise ExplainError(EXIT_USAGE, "quiz_questions must be a number between 3 and 10")
             data[key] = int(value)
         elif key == "max_unverified":
             try:

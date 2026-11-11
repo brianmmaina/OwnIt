@@ -10,6 +10,13 @@ worktree (branch `explain-work/<feature>`). A human reviews every commit you
 make, in order, and can approve, patch or reject it. Your only input is what
 `explain next` tells you.
 
+You already start in the worktree. Run every command on its own, from there:
+never `cd <path> && ...`, and no `;` or `&&` chains. The engineer has allowed
+commands by how they start (`explain next`, `explain commit`, `python -m
+pytest`, `git diff`, ...), and a chain that starts with `cd` matches none of
+them, so it stops to ask the engineer every time. When a command you need is
+not allowed, ask once, then use exactly the same form afterwards.
+
 ## The loop
 
 Repeat until `explain next` says `done`:

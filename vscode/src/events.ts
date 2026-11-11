@@ -52,3 +52,56 @@ function describeTool(name: string, input: any): string {
   }
   return name;
 }
+
+/** What an agent's turn has done so far, for the status line: how many files it read, and its last step. */
+export type Progress = { reads: number; file: string; step: string };
+
+export function newProgress(): Progress {
+  return { reads: 0, file: "", step: "" };
+}
+
+/** Folds one stream-json event into the turn's progress (tool calls only; text is tracked as the draft). */
+export function trackProgress(progress: Progress, event: any): void {
+  if (event?.type !== "assistant") {
+    return;
+  }
+  for (const block of event.message?.content ?? []) {
+    if (block?.type !== "tool_use") {
+      continue;
+    }
+    const input = block.input ?? {};
+    if (block.name === "Read") {
+      progress.reads += 1;
+      progress.file = String(input.file_path ?? "").split(/[\\/]/).pop() ?? "";
+      progress.step = "read";
+    } else if (block.name === "Grep" || block.name === "Glob") {
+      progress.step = "search";
+    } else if (block.name === "Bash") {
+      progress.step = `$${String(input.command ?? "").split("\n")[0]}`;
+    } else {
+      progress.step = String(block.name ?? "");
+    }
+  }
+}
+
+/** The status line for a turn in progress: "Reading the code (12 files so far, last: core.ts)…", "Saving the plan…". */
+export function describeProgress(progress: Progress, writing: boolean, fallback: string): string {
+  if (writing) {
+    return "Writing…";
+  }
+  const step = progress.step;
+  if (step.startsWith("$")) {
+    const command = step.slice(1).trim();
+    if (/^explain\s+spec\b/.test(command)) return "Saving your summary…";
+    if (/^explain\s+plan\s+(save|check)\b/.test(command)) return "Saving the plan…";
+    if (/^explain\s+test\b/.test(command)) return "Running the tests…";
+    if (/^explain\s+quiz\b/.test(command)) return "Recording your answer…";
+    if (/^explain\s+explanation\b/.test(command)) return "Saving the explanation…";
+    return `Running ${command.split(/\s+/).slice(0, 3).join(" ")}…`;
+  }
+  if (step === "read" || step === "search") {
+    const files = progress.reads === 1 ? "1 file" : `${progress.reads} files`;
+    return progress.reads ? `Reading the code (${files} so far, last: ${progress.file})…` : "Searching the code…";
+  }
+  return fallback;
+}

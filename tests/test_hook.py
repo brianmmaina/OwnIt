@@ -186,3 +186,49 @@ def test_a_stopped_coder_is_marked_idle_until_it_moves(monkeypatch, capsys, star
     hook(monkeypatch, capsys, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
                                "tool_input": {"command": "explain next --json"}, "cwd": work})
     assert not state.coder_idle(repo, "tags")
+
+
+@pytest.mark.parametrize("command", [
+    "cd /c/repo && echo 'summary' | explain spec --feature test --json",
+    "cd /c/repo && python -m explain profile --json",
+    "printf x | explain plan save --feature test --json",
+    "py -3 -m explain status --json",
+])
+def test_wrapped_explain_commands_get_told_how_to_run_them(monkeypatch, capsys, tmp_path, command):
+    payload = {**bash(command, tmp_path), "permission_mode": "dontAsk"}
+    decision = hook(monkeypatch, capsys, payload)["hookSpecificOutput"]
+    assert decision["permissionDecision"] == "deny"
+    assert "exactly as your skill writes them" in decision["permissionDecisionReason"]
+
+
+def test_plain_explain_commands_and_the_coder_are_left_alone(monkeypatch, capsys, tmp_path):
+    plain = "explain spec --feature test --json <<'SPEC'\nThe engineer's summary | with a pipe in it\nSPEC"
+    assert hook(monkeypatch, capsys, {**bash(plain, tmp_path), "permission_mode": "dontAsk"}) is None
+    wrapped = "cd x && explain status --json"
+    assert hook(monkeypatch, capsys, {**bash(wrapped, tmp_path), "permission_mode": "acceptEdits"}) is None
+
+
+def test_init_replaces_explains_old_grill_me_but_not_an_own_one(tmp_path):
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+    old = repo / ".claude" / "skills" / "grill-me" / "SKILL.md"
+    old.parent.mkdir(parents=True)
+    old.write_text("---\nname: grill-me\n---\nHand it over with `explain plan save --feature f --json`.\n")
+    install.run_init(repo)
+    assert not old.exists() and (repo / ".claude" / "skills" / "explain-grill-me" / "SKILL.md").exists()
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text("---\nname: grill-me\n---\nInterview the user relentlessly.\n")  # the engineer's own skill
+    install.run_init(repo)
+    assert old.exists()
+
+
+def test_a_plan_that_mentions_engineer_commands_can_be_saved(monkeypatch, capsys, tmp_path):
+    plan = ("explain plan save --feature test --json <<'PLAN'\n"
+            "acceptance: the coder cannot run explain verdict or explain seed\nPLAN")
+    assert hook(monkeypatch, capsys, {**bash(plan, tmp_path), "permission_mode": "dontAsk"}) is None
+    hidden = "bash <<'X'\nexplain verdict abc approve\nX"  # a heredoc that runs is still checked whole
+    assert hook(monkeypatch, capsys, bash(hidden, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"
+    chained = "explain plan save --json <<'PLAN'\nx\nPLAN\nexplain verdict abc approve"  # nothing may follow
+    assert hook(monkeypatch, capsys, bash(chained, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"
+    sneaky = "explain plan save --json <<'P'\nx\nP\nexplain verdict abc approve\nP"  # the heredoc ends at the first P
+    assert hook(monkeypatch, capsys, bash(sneaky, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"

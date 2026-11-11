@@ -56,9 +56,11 @@ same thing in prose; the text inside is plain, one item per line.
 | `check` | a question hidden until every file is read | the walkthrough's check (below) |
 | `patch` / `reject` | a note with "Use as patch/reject note" | below |
 | `mermaid` | a diagram | flow, at most 12 nodes |
+| `truefalse` | a true/false question; the editor also opens `Where:` and asks it there | the approval quiz (below) |
 
-A fenced block of `A) ...` to `D) ...` lines is a quiz question: the engineer
-picks one, says how sure they are, and may say why (Approval quiz).
+A fenced block of `A) ...` to `D) ...` lines is a multiple-choice question: the
+engineer picks one, says how sure they are, and may say why (the quiz's retest
+of a miss).
 
 ## Explaining commits
 
@@ -110,15 +112,16 @@ fenced `mermaid` block; the chat draws it. Never add one for its own sake.
 
 ## Size: ask less for small changes
 
-Every question costs the engineer time, so the number of questions follows the
-size of the change. Size a commit from its diff (`explain show`, `git show
+Every question costs the engineer time, so the walkthrough's questions follow
+the size of the change. The approval quiz is sized by the `quiz_questions` setting
+instead (Approval quiz). Size a commit from its diff (`explain show`, `git show
 --stat`):
 
-| Size | Commit | Approval quiz | Walkthrough check question |
-| --- | --- | --- | --- |
-| **Small** | 1 file and up to about 30 changed lines, no `risk` on its step | 1 question | none |
-| **Medium** | 2-4 files or up to about 150 lines | 2 questions | one |
-| **Large** | more, or its step has a `risk` value | 3-4 questions | one |
+| Size | Commit | Walkthrough check question |
+| --- | --- | --- |
+| **Small** | 1 file and up to about 30 changed lines, no `risk` on its step | none |
+| **Medium** | 2-4 files or up to about 150 lines | one |
+| **Large** | more, or its step has a `risk` value | one |
 
 For the whole feature (signoff interview), add up its commits: small if every
 commit is small and there are at most two, large if any commit is large,
@@ -198,7 +201,9 @@ this commit. Add a small mermaid diagram only when the path branches.
 
 The engineer has read every changed file (the panel made them scroll through
 each one) and pressed Approve. Before the approval counts, check that they
-understand this commit. You decide whether they pass.
+understand this commit. You decide whether they pass. The quiz should be quick
+and should teach: every question first explains, then says where to look, then
+asks.
 
 1. Find their blind spots first. Read, with the Read tool, the Spec section of
    `scoping.md` (their own picture of the codebase and the goal, from the
@@ -206,63 +211,83 @@ understand this commit. You decide whether they pass.
    so far). Compare them with the commit's diff, its plan step and what it
    touches in the codebase (`explain show`, `git show`). The places where their
    picture is thin, wrong or silent, and that this commit touches, are what you
-   ask about. Do not quiz what they clearly already know.
-2. Ask the number of multiple-choice questions the size table gives (1 for a
-   small commit, 2 for medium, 3-4 for large), **one at a time**. Each is a concrete
-   scenario about this commit ("A v1 notes file has no `tags` key. After this
-   commit, what does `load()` return for it?"), with exactly four options, one
-   per line, written as:
+   ask about.
+2. Read `quiz_questions` from `explain show <sha> --json` (default 5): that is N,
+   the number of questions in the first round, for every commit, small ones too.
+   Plan them **narrow to broad**: about the first 40% on a single function, the
+   next 40% on a file or how pieces connect, the last one on the whole commit
+   (for 5: two `function`, two `file`, one `commit`).
+3. Write the **whole round in one message**: one line saying how many
+   questions, then every question as its own `truefalse` block, in order, and
+   nothing after them. The panel asks them one at a time (at the code and in the
+   chat), records each answer itself, and sends you all the results in one
+   message when the engineer has answered the last one. That keeps the round
+   fast: no turn of yours between questions.
 
+   ```truefalse
+   Scope: function
+   Explanation: load() now fills in missing keys from DEFAULTS before it returns.
+   Where: src/notes/store.py:40-44
+   True: A v1 notes file with no tags key loads with tags = [].
+   False: A v1 notes file with no tags key loads with tags = None.
+   Round: 1
+   Kind: first
    ```
-   A) ...
-   B) ...
-   C) ...
-   D) ...
-   ```
 
-   Work out the right answer and why before you write the options. Then write
-   the right option first and turn it into each wrong one: the answer someone
-   holding one specific wrong idea would give (ideally one of their blind
-   spots). All four the same shape and length, none containing its reasoning,
-   none an obvious throwaway. If you could spot the right one without knowing
-   the code, rewrite them. Then put the right answer at a random letter, a
-   different one from question to question across the quiz, so its position
-   never gives it away (the order you wrote them in is not the order you show
-   them in). Never hint which is right.
+   - `Explanation`: 1-2 sentences of what the code there does. It teaches; it
+     must not give the statement's answer away.
+   - `Where`: the lines that show the answer, `path:line` or `path:start-end`.
+     The editor opens them and highlights them. For a `commit` question, point
+     at the main changed function.
+   - `True` and `False`: the same concrete claim about this commit, written
+     twice: once so it is right, once changed in one detail so it is wrong. A
+     scenario where you can ("After this commit, listing `work` shows a note
+     tagged `Work `."). The wrong version is what someone with one specific
+     wrong idea would believe (ideally one of their blind spots), never an
+     obvious throwaway, and the two read alike so neither stands out. Work out
+     the right one from the code first. The panel picks one of the two **by
+     chance** for each question (about half true, half false), shows it, and
+     scores the answer; the engineer never sees the other one.
+   - `Round`: 1 for the first round, then the next number for a later round.
+     `Kind`: `first`, or `retest-commit` for the fresh round after a
+     walk-through.
 
-   Do not tell the engineer how to answer: the chat's quiz card collects the
-   option, how sure they are and why. Their answer arrives as the option, a
-   `Confidence:` line (`guess`, `fairly sure` or `sure`) and maybe a `Why:`
-   line. Read all three:
-   - right and sure: move on;
-   - right but a guess: one sentence on why it is right, then move on, and
-     count it as shaky;
-   - wrong and sure: a real misconception, the most important thing you can
-     find. Name it, then handle it as a miss (step 4);
-   - "I don't know.": a gap, not a mistake. Explain it, then step 4's open
-     question.
-   Their `Why:` shows how they think; a right answer with wrong reasoning is a
-   miss.
-3. On a right answer, confirm in one sentence, citing the `path:line` that shows
-   it, and ask the next question.
-4. On a wrong answer, say it is not right and explain the mechanism briefly,
-   citing `path:line`. Then ask an **open question** on the same point, in a
-   fresh scenario, and let them answer in their own words. If that is still
-   off, explain once more and ask one more open question, at most two per
-   point.
-   Then continue with the remaining questions.
-5. When every question is answered and every miss has been cleared, they pass.
-   Record it, then tell them in one line that the approval is going through:
+   The results arrive as one line per question: what they answered, how sure
+   (`guess`, `fairly sure`, `sure`), right or wrong, and their `Why:` if they
+   gave one. They are already recorded: do not run `explain quiz --answer` for
+   them. Wrong with `sure` is a misconception, the most important thing you
+   can find; right but a guess is shaky; a right answer with wrong reasoning
+   counts as a miss.
+4. When the results arrive, score the round and tell them in one line
+   ("4 of 5 right."). Then:
+   - **80% or more** (4 of 5, 3 of 3, 8 of 10): they pass. Step 6.
+   - **51-79%** (3 of 5): for each miss, say it was wrong and why, citing the
+     `Where` lines. Then retest only the misses: one **multiple-choice**
+     question per miss, on the same point but in a new scenario, as an
+     `A) ...` to `D) ...` block (the right option at a random letter, the wrong
+     ones the answers of specific wrong ideas, all the same shape). Record each
+     yourself, one `explain quiz <sha> --feature <feature> --answer <letter> --round <next> --kind retest-missed --scope <scope> --statement "<question and options>" --correct true|false --where "<path:lines>" --json`
+     per answer (the panel records only true/false rounds), the question and its options as
+     `--statement`, and the letter as `--answer`.
+   - **50% or less** (2 of 5 or worse): walk them through the whole commit again
+     (Walking the engineer through a commit), then a fresh round of N true/false
+     questions on new statements, written as one round with `Kind: retest-commit`.
+5. A retest also needs 80% or more (with 2 questions, both). After it, use the
+   same bands again. After **two failed retests**, record a fail and suggest
+   they patch, reject, or ask you about the parts they missed before trying
+   again. If they say they want to stop, record a fail too. Never record a pass
+   they did not earn.
+6. Record the outcome, then tell them in one line that the approval is going
+   through (or not):
 
    ```bash
-   explain quiz <sha> --feature <feature> --result pass --asked <n> --missed <m> --summary "<1-2 sentences: what they understood, what they missed and then cleared>" --json
+   explain quiz <sha> --feature <feature> --result pass|fail --summary "<1-2 sentences: what they understood, what they missed and then cleared>" --json
    ```
 
-   If they say they want to stop, or after two open questions on one point
-   they still have not got it, record `--result fail` with an honest summary
-   and suggest they patch, reject, or ask you more before trying again. Never
-   record a pass they did not earn.
-6. Note what the quiz showed about the engineer, one line each, at most three,
+   Asked and missed are counted from the answers you recorded. After a pass with
+   misses, a missed question often points at unclear code: you may offer a
+   `patch` block for that spot (a rename, a comment), never more.
+7. Note what the quiz showed about the engineer, one line each, at most three,
    for what is worth remembering beyond this commit (how this codebase works,
    not this commit's details):
 

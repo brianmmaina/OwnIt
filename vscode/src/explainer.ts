@@ -45,7 +45,7 @@ export const PLANNER_ALLOWED = [
  * background so the chat's session is always free for the engineer. */
 export type Role = "planner" | "explainer" | "writer";
 
-import { Message, parseEvent } from "./events";
+import { describeProgress, Message, newProgress, parseEvent, Progress, trackProgress } from "./events";
 
 export { Message };
 
@@ -59,6 +59,9 @@ export class Explainer {
   private proc?: ChildProcess;
   private buffer = "";
   private waiting: Turn[] = [];
+  private progress: Progress = newProgress();
+  /** When the turn now running started (ms), so the chat can show how long it has been working. */
+  since = 0;
   readonly messages: Message[] = [];
   feature?: string;
   role: Role = "explainer";
@@ -85,7 +88,8 @@ export class Explainer {
 
   /** What the explainer is doing now, for the chat's status line. */
   get activity(): string {
-    return this.waiting[0]?.label ?? "";
+    const turn = this.waiting[0];
+    return turn ? describeProgress(this.progress, this.draft.length > 0, turn.label) : "";
   }
 
   /** The current session id, which names its transcript (the attestation's Signoff-Conversation-ID). */
@@ -145,7 +149,7 @@ export class Explainer {
       this.changed.fire();
     } else if (role === "planner") {
       this.push({ role: "info", text: `Planning ${feature} with grill-me.` });
-      this.write(`/grill-me ${feature}`, { label: "Starting the interview…" });
+      this.write(`/explain-grill-me ${feature}`, { label: "Starting the interview…" });
     } else if (role === "writer") {
       this.write(`/explain-review ${feature}`, { quiet: true, label: "Getting ready…" });
     } else {
@@ -183,6 +187,10 @@ export class Explainer {
     if (!this.proc?.stdin) {
       return Promise.resolve("");
     }
+    if (!this.waiting.length) {
+      this.progress = newProgress(); // a new turn: count its reads from zero
+      this.since = Date.now();
+    }
     const line = JSON.stringify({ type: "user", message: { role: "user", content: text } });
     this.proc.stdin.write(line + "\n");
     const done = new Promise<string>((resolve) =>
@@ -208,6 +216,7 @@ export class Explainer {
         continue;
       }
       const parsed = parseEvent(event);
+      trackProgress(this.progress, event);
       if (parsed.session && this.feature) {
         this.state.update(this.key("session"), parsed.session);
       }
@@ -217,6 +226,9 @@ export class Explainer {
       const quiet = this.waiting.length > 0 && this.waiting.every((turn) => turn.quiet);
       if (parsed.delta !== undefined) {
         if (!quiet) {
+          if (!this.draft && parsed.delta) {
+            this.changed.fire(); // the status line switches to "Writing…"
+          }
           this.draft += parsed.delta;
           this.draftTimer ??= setTimeout(() => {
             this.draftTimer = undefined;

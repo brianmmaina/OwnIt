@@ -9,6 +9,7 @@ import * as c from "./cli";
 import { Notes, GitFiles, openCompare, openFile, SCHEME } from "./diff";
 import { aboutEngineer, agent, bundled, check, checked, PROFILES, setup, you } from "./core";
 import { Explainer } from "./explainer";
+import { pickStatements, QuizBox, TrueFalse, trueFalseBlocks } from "./quizbox";
 import { ChatPanel, filesColumn, SettingsPanel, View } from "./views";
 
 const POLL_MS = 3000;
@@ -32,6 +33,9 @@ let quizzing: { sha: string; since: string | null } | undefined; // Approve was 
 
 /** Sets (or clears) the running quiz, kept in workspaceState so a reload in the middle of it still records the pass. */
 function setQuizzing(value: typeof quizzing): void {
+  if (value?.sha !== quizzing?.sha || !value) {
+    quizBox?.reset(); // a new quiz, or none: no box left at the code
+  }
   quizzing = value;
   if (status?.feature) {
     context.workspaceState.update(`explain.quiz.${status.feature}`, value);
@@ -50,6 +54,12 @@ let planningBusy = false; // the last busy state the planning view was drawn wit
 let explainer: Explainer;
 let writer: Explainer; // explains new commits in the background (see Role in explainer.ts)
 let notes: Notes;
+let quizBox: QuizBox | undefined;
+/** A round the explainer wrote in one message (every question with its answer): the extension asks the questions one
+ * at a time, records each answer with `explain quiz --answer` itself, and sends the explainer all the results at the
+ * end, so answering takes no model turn. */
+const doneBatches = new Set<string>();
+let batch: { sha: string; key: string; questions: TrueFalse[]; index: number; answers: string[]; results: boolean[]; lines: string[]; right: number } | undefined;
 
 // The last lines of Explain's log and its errors, for "Report a problem".
 const recent: string[] = [];
@@ -286,6 +296,8 @@ async function postReview(): Promise<void> {
     total: waiting.length,
     read: [...readFiles(sha)],
     quizzing: quizzing?.sha === sha,
+    quizRounds: quizzing?.sha === sha ? await liveRounds(sha) : undefined,
+    quizQuestions: shown.show.quiz_questions,
   });
   if (openNext) {
     openNext = false;
@@ -361,6 +373,128 @@ async function requestApproval(sha: string): Promise<void> {
   });
 }
 
+/** grill-me writes the spec and the plan as ```spec / ```plan blocks in the chat, and the extension saves them with
+ * `explain spec` / `explain plan save`: no shell heredoc, which Claude Code's allow rules do not match reliably, and
+ * any agent can write a block. A plan the core refuses goes back to the planner with the error, to fix. */
+const savedBlocks = new Set<string>();
+async function savePlanningBlocks(): Promise<void> {
+  if (explainer.role !== "planner" || explainer.busy) {
+    return;
+  }
+  const last = [...explainer.messages].reverse().find((m) => m.role === "explainer");
+  const feature = explainer.feature;
+  if (!last || !feature) {
+    return;
+  }
+  for (const match of last.text.matchAll(/```(spec|plan)[^\n]*\n([\s\S]*?)\n```/g)) {
+    const [, kind, text] = match;
+    const key = `${feature}:${kind}:${text}`;
+    if (savedBlocks.has(key)) {
+      continue;
+    }
+    savedBlocks.add(key);
+    try {
+      await c.cli(kind === "spec" ? ["spec", "--feature", feature] : ["plan", "save", "--feature", feature], text + "\n");
+      vscode.window.setStatusBarMessage(`Explain: ${kind === "spec" ? "your summary" : "the plan"} is saved`, 4000);
+      refresh();
+    } catch (err) {
+      explainer.send(`The ${kind} was not saved: ${(err as Error).message}\nFix it and write the whole \`\`\`${kind} block again.`,
+        { hidden: true, label: `Fixing the ${kind}…` });
+    }
+  }
+}
+
+/** The quiz's rounds as recorded so far (the explainer records each answer), for the review view's dots. */
+async function liveRounds(sha: string): Promise<c.QuizRound[]> {
+  try {
+    return (await c.cli<c.Show>(["show", sha, "--feature", status!.feature])).quiz_rounds ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** While a quiz runs, the explainer's newest ```truefalse question also opens at its lines, in a box there. */
+async function askAtTheCode(): Promise<void> {
+  if (!quizzing || !quizBox || explainer.busy) {
+    return;
+  }
+  const last = [...explainer.messages].reverse().find((m) => m.role === "explainer");
+  const questions = last ? trueFalseBlocks(last.text) : [];
+  if (!questions.length) {
+    return;
+  }
+  const sha = quizzing.sha;
+  try {
+    const show = shown?.show.commit === sha ? shown.show : await c.cli<c.Show>(["show", sha, "--feature", status!.feature]);
+    const withAnswers = questions.filter((q) => q.answer === "true" || q.answer === "false" || (q.whenTrue && q.whenFalse));
+    if (questions.length > 1 && withAnswers.length === questions.length) {
+      // A whole round in one message: asked here, one question at a time.
+      const key = `${sha}:${last!.text.length}:${questions[0].statement}`;
+      if (batch?.key !== key && !doneBatches.has(key)) {
+        pickStatements(questions); // true or false by chance, not by the model's habit
+        batch = { sha, key, questions, index: 0, answers: [], results: [], lines: [], right: 0 };
+        postChat();
+        await quizBox.ask(show, questions[0], 1, questions.length, []);
+      }
+      return;
+    }
+    const rounds = await liveRounds(sha);
+    const round = rounds[rounds.length - 1];
+    const size = show.quiz_questions ?? 0;
+    // A full round already recorded means this question opens the next one; a retest's length is not known ahead.
+    const fresh = !round || round.questions.length >= size;
+    const number = fresh ? 1 : round.questions.length + 1;
+    const total = !fresh && round.kind === "retest-missed" ? 0 : size;
+    await quizBox.ask(show, questions[questions.length - 1], number, total);
+  } catch (err) {
+    console.error(`Explain quiz box: ${(err as Error).message}`); // the chat card still asks the question
+  }
+}
+
+/** An answer from the chat card or the box. During a batched round it is recorded here and the next question asked;
+ * after the last one the explainer gets every result in one message. Otherwise it goes to the explainer as before. */
+async function answerOrSend(text: string): Promise<void> {
+  if (!batch || !quizzing || batch.sha !== quizzing.sha) {
+    batch = undefined;
+    explainer.send(text);
+    return;
+  }
+  const q = batch.questions[batch.index];
+  const first = text.split("\n")[0].trim();
+  const given = /^true\b/i.test(first) ? "true" : /^false\b/i.test(first) ? "false" : "dont-know";
+  const confidence = /^Confidence:\s*(.+)$/im.exec(text)?.[1].trim().toLowerCase();
+  const why = /^Why:\s*(.+)$/im.exec(text)?.[1].trim() ?? "";
+  const correct = given === q.answer;
+  try {
+    await c.cli(["quiz", batch.sha, "--feature", status!.feature, "--answer", given, "--round", String(q.round),
+      "--kind", q.kind, "--scope", q.scope || "commit", "--statement", q.statement, "--correct", String(correct),
+      "--where", q.where, "--explanation", q.explanation, ...(confidence ? ["--confidence", confidence] : []),
+      ...(why ? ["--why", why] : [])]);
+  } catch (err) {
+    console.error(`Explain quiz: could not record the answer: ${(err as Error).message}`);
+  }
+  const shownAnswer = given === "dont-know" ? "I don't know" : given === "true" ? "True" : "False";
+  batch.answers.push(`${shownAnswer}${confidence ? ` (${confidence})` : ""}`);
+  batch.right += correct ? 1 : 0;
+  batch.results.push(correct);
+  batch.lines.push(`Q${batch.index + 1} [${q.scope}] ${q.where}: "${q.statement}": answered ${shownAnswer}` +
+    `${confidence ? ` (${confidence})` : ""}, ${correct ? "right" : "wrong"}${why ? `. Why: ${why}` : ""}`);
+  batch.index += 1;
+  if (batch.index < batch.questions.length) {
+    postChat();
+    const sha = batch.sha;
+    const show = shown?.show.commit === sha ? shown.show : await c.cli<c.Show>(["show", sha, "--feature", status!.feature]);
+    await quizBox?.ask(show, batch.questions[batch.index], batch.index + 1, batch.questions.length, batch.results);
+    return;
+  }
+  const done = batch;
+  doneBatches.add(done.key); // the explainer's message still holds the round until it replies: do not ask it again
+  batch = undefined;
+  quizBox?.clear();
+  explainer.send(`My answers, ${done.right} of ${done.questions.length} right (already recorded with explain quiz; ` +
+    `do not record them again):\n${done.lines.join("\n")}`, { label: "Scoring your answers…" });
+}
+
 /** While a quiz runs: a new pass records the approval; a new fail ends the quiz and leaves the commit up. */
 async function checkQuiz(): Promise<boolean> {
   if (!quizzing || !status) {
@@ -394,6 +528,10 @@ async function postChat(): Promise<void> {
     messages,
     busy: explainer.busy,
     activity: explainer.activity,
+    since: explainer.since, // the turn's start, for the elapsed time next to the activity
+    // A batched quiz round: which question is up and what was answered so far (the chat shows one card at a time).
+    quizBatch: batch ? { index: batch.index, answers: batch.answers, results: batch.results,
+      statements: batch.questions.map((q) => q.statement) } : undefined,
     running: explainer.running,
     draft: explainer.draft ? await render(explainer.draft) : "",
     // the read gate, for the chat's "Check your understanding" cards
@@ -577,7 +715,10 @@ async function launchCoder(feature: string): Promise<void> {
     location: vscode.TerminalLocation.Panel,
   });
   term.show(true);
-  term.sendText(`${claude} --permission-mode acceptEdits${coderModel ? ` --model ${coderModel}` : ""} "/explain-code ${feature}"`);
+  // bypassPermissions: the coder works in .git/explain/<f>/work, and Claude Code asks before every change under .git
+  // whatever the mode, so acceptEdits still prompted for each edit. The PreToolUse hook (explain hook) still runs and
+  // keeps it off the engineer's commands; every change it makes is reviewed as a commit anyway.
+  term.sendText(`${claude} --permission-mode bypassPermissions${coderModel ? ` --model ${coderModel}` : ""} "/explain-code ${feature}"`);
 }
 
 /** The permission rule that would let the coder run this again without asking, e.g. Bash(python -m pytest:*). */
@@ -800,7 +941,7 @@ async function onMessage(message: any): Promise<void> {
       case "send": {
         const feature = await requireFeature();
         await startExplainer(feature); // no-op when the right agent is already running
-        explainer.send(message.text);
+        await answerOrSend(message.text);
         break;
       }
       case "walk": {
@@ -911,6 +1052,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
     chatView.reveal();
     return explainer.send(question);
   });
+  quizBox = new QuizBox(notes, (text) => void answerOrSend(text));
+  ctx.subscriptions.push(quizBox);
   commitsView = new View(ctx.extensionUri, "commits", onMessage);
   reviewView = commitsView.pane("review"); // Review is drawn below the graph, in the same view: one scroll, no splitter
   chatView = new ChatPanel(ctx.extensionUri, onMessage);
@@ -1047,6 +1190,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
     explainer.onDidChange(() => {
       postChat();
       postReview();
+      askAtTheCode();
+      savePlanningBlocks();
       if (!status && explainer.busy !== planningBusy) {
         planningBusy = explainer.busy;
         refresh(); // the planning view's spinner follows grill-me
@@ -1106,7 +1251,8 @@ async function onSettings(message: any): Promise<void> {
     switch (message.type) {
       case "save": {
         await c.cli(["config", "--set", `integration_branch=${message.integration_branch ?? ""}`,
-          "--set", `max_unverified=${message.max_unverified}`, "--set", `test_command=${message.test_command ?? ""}`]);
+          "--set", `max_unverified=${message.max_unverified}`, "--set", `test_command=${message.test_command ?? ""}`,
+          "--set", `quiz_questions=${message.quiz_questions}`]);
         if (message.profile && message.profile !== message.currentProfile) {
           await c.cli(["profile", "--set", message.profile]);
         }
@@ -1250,7 +1396,7 @@ async function offerSkillUpdate(): Promise<void> {
       return null;
     }
   };
-  const stale = ["grill-me", "explain-code", "explain-review"].filter((name) =>
+  const stale = ["explain-grill-me", "explain-code", "explain-review"].filter((name) =>
     read(path.join(repo, ".claude", "skills", name, "SKILL.md")) !== read(path.join(bundledSkills, name, "SKILL.md")));
   if (!stale.length) {
     return;
