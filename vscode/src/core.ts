@@ -35,7 +35,7 @@ async function version(cmd: string, args: string[]): Promise<string | null> {
 }
 
 /** Claude Code's command and models (Settings page; VS Code user settings). "default" leaves the choice to it. */
-export function agent(): { command: string; coderModel: string | null; explainerModel: string | null } {
+export function agent(): { command: string; coderModel: string | null; explainerModel: string | null; quizModel: string | null } {
   const cfg = vscode.workspace.getConfiguration("explain");
   const model = (key: string) => {
     const value = cfg.get<string>(key) || "default";
@@ -45,6 +45,8 @@ export function agent(): { command: string; coderModel: string | null; explainer
     command: cfg.get<string>("claudePath") || "claude",
     coderModel: model("coderModel"),
     explainerModel: model("explainerModel"),
+    // The session that prepares the quiz questions ahead of time; "default" means the explainer's model.
+    quizModel: model("quizModel") ?? model("explainerModel"),
   };
 }
 

@@ -56,11 +56,11 @@ same thing in prose; the text inside is plain, one item per line.
 | `check` | a question hidden until every file is read | the walkthrough's check (below) |
 | `patch` / `reject` | a note with "Use as patch/reject note" | below |
 | `mermaid` | a diagram | flow, at most 12 nodes |
-| `truefalse` | a true/false question; the editor also opens `Where:` and asks it there | the approval quiz (below) |
+| `truefalse` | a true/false question in the chat; the editor shows its `Explanation` above the highlighted `Where:` lines | the approval quiz (below) |
 
-A fenced block of `A) ...` to `D) ...` lines is a multiple-choice question: the
-engineer picks one, says how sure they are, and may say why (the quiz's retest
-of a miss).
+A `choice` block is a multiple-choice question asked the same way (the quiz's
+retest of a miss, below). A fenced block of bare `A) ...` to `D) ...` lines
+still works as a hand-written multiple-choice card, but the quiz never uses it.
 
 ## Explaining commits
 
@@ -219,8 +219,8 @@ asks.
    (for 5: two `function`, two `file`, one `commit`).
 3. Write the **whole round in one message**: one line saying how many
    questions, then every question as its own `truefalse` block, in order, and
-   nothing after them. The panel asks them one at a time (at the code and in the
-   chat), records each answer itself, and sends you all the results in one
+   nothing after them. The panel asks them one at a time (the question in the chat, the explanation at the code),
+   records each answer itself, and sends you all the results in one
    message when the engineer has answered the last one. That keeps the round
    fast: no turn of yours between questions.
 
@@ -263,12 +263,31 @@ asks.
    - **80% or more** (4 of 5, 3 of 3, 8 of 10): they pass. Step 6.
    - **51-79%** (3 of 5): for each miss, say it was wrong and why, citing the
      `Where` lines. Then retest only the misses: one **multiple-choice**
-     question per miss, on the same point but in a new scenario, as an
-     `A) ...` to `D) ...` block (the right option at a random letter, the wrong
-     ones the answers of specific wrong ideas, all the same shape). Record each
-     yourself, one `explain quiz <sha> --feature <feature> --answer <letter> --round <next> --kind retest-missed --scope <scope> --statement "<question and options>" --correct true|false --where "<path:lines>" --json`
-     per answer (the panel records only true/false rounds), the question and its options as
-     `--statement`, and the letter as `--answer`.
+     question per miss, on the same point but in a new scenario. Write every
+     retest question in the same message, each as its own `choice` block, and
+     nothing after them; the panel asks them like the first round (one card at
+     a time, pills, score), puts the options in a random order, records the
+     answers and sends you the results:
+
+     ````
+     ```choice
+     Scope: function
+     Explanation: load() fills missing keys from DEFAULTS before it returns.
+     Where: src/notes/store.py:11-15
+     Question: A v2 notes file has a title but no tags key. What does load() return for it?
+     Right: A dict whose tags is an empty list.
+     Wrong: A dict without a tags key.
+     Wrong: A dict whose tags is None.
+     Wrong: It raises a KeyError.
+     Round: 2
+     Kind: retest-missed
+     ```
+     ````
+
+     `Right` is the right option, each `Wrong` the answer someone with one
+     specific wrong idea would give, all the same shape and length, none
+     containing its reasoning. The engineer never sees which is which: the
+     panel shuffles them into letters.
    - **50% or less** (2 of 5 or worse): walk them through the whole commit again
      (Walking the engineer through a commit), then a fresh round of N true/false
      questions on new statements, written as one round with `Kind: retest-commit`.
@@ -294,6 +313,15 @@ asks.
    ```bash
    explain engineer --feature <feature> --kind solid|shaky|misconception --text "<one line>" --json
    ```
+
+## Preparing a quiz in advance
+
+"Prepare the approval quiz for <sha> (step #n)." comes from the panel while the
+engineer is still reading the commit. Do steps 1 to 3 of the Approval quiz
+(blind spots, N, the whole round as `truefalse` blocks with `True:`/`False:`
+pairs) and write only the round: no greeting, no other text, nothing recorded.
+The panel keeps it and shows it when the engineer presses Approve; the results
+then go to the explainer in the chat, which carries on from step 4.
 
 ## Rules
 

@@ -13,7 +13,25 @@ import { filesColumn } from "./views";
 export type TrueFalse = {
   scope: string; explanation: string; where: string; statement: string; answer: string; round: number; kind: string;
   whenTrue?: string; whenFalse?: string;
+  // A multiple-choice question (a ```choice block, used for retests): the explainer writes the right option and the
+  // wrong ones; shuffleChoices puts them in random order, so the right letter is chance too.
+  choice?: { question: string; right: string; wrong: string[]; options: string[] };
 };
+
+/** Orders each multiple-choice question's options at random: sets `choice.options` ("A) …") and `answer` (a letter). */
+export function shuffleChoices(questions: TrueFalse[], random: () => number = Math.random): void {
+  for (const q of questions) {
+    if (!q.choice) continue;
+    const all = [q.choice.right, ...q.choice.wrong];
+    for (let i = all.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [all[i], all[j]] = [all[j], all[i]];
+    }
+    q.choice.options = all.map((text, i) => `${String.fromCharCode(65 + i)}) ${text}`);
+    q.answer = String.fromCharCode(65 + all.indexOf(q.choice.right)).toLowerCase();
+    q.statement = `${q.choice.question} ${q.choice.options.join(" ")}`;
+  }
+}
 
 /** For every question written as a True/False pair, picks which version is shown: about half of the round true and
  * half false (an odd one decided by chance), in random order. Sets `statement` and `answer`. */
@@ -31,14 +49,24 @@ export function pickStatements(questions: TrueFalse[], random: () => number = Ma
   });
 }
 
-/** The ```truefalse blocks in an explainer message, in order. */
+/** The ```truefalse and ```choice blocks in an explainer message, in order. */
 export function trueFalseBlocks(text: string): TrueFalse[] {
   const out: TrueFalse[] = [];
-  for (const match of text.matchAll(/```truefalse[^\n]*\n([\s\S]*?)```/g)) {
+  for (const match of text.matchAll(/```(truefalse|choice)[^\n]*\n([\s\S]*?)```/g)) {
     const fields: Record<string, string> = {};
-    for (const line of match[1].split("\n")) {
-      const m = /^\s*(Scope|Explanation|Where|Statement|Answer|Round|Kind|True|False):\s*(.*)$/i.exec(line);
-      if (m) fields[m[1].toLowerCase()] = m[2].trim();
+    const wrong: string[] = [];
+    for (const line of match[2].split("\n")) {
+      const m = /^\s*(Scope|Explanation|Where|Statement|Answer|Round|Kind|True|False|Question|Right|Wrong):\s*(.*)$/i.exec(line);
+      if (m && m[1].toLowerCase() === "wrong") wrong.push(m[2].trim());
+      else if (m) fields[m[1].toLowerCase()] = m[2].trim();
+    }
+    if (match[1] === "choice") {
+      if (fields.question && fields.right && wrong.length) {
+        out.push({ scope: fields.scope ?? "", explanation: fields.explanation ?? "", where: fields.where ?? "",
+          statement: fields.question, answer: "", round: Number(fields.round) || 2, kind: (fields.kind ?? "retest-missed").toLowerCase(),
+          choice: { question: fields.question, right: fields.right, wrong, options: [] } });
+      }
+      continue;
     }
     if (fields.statement || (fields.true && fields.false)) {
       out.push({ scope: fields.scope ?? "", explanation: fields.explanation ?? "", where: fields.where ?? "",
@@ -113,17 +141,22 @@ export class QuizBox {
       ? Array.from({ length: total }, (_, i) => (i < results.length ? (results[i] ? "🟢" : "🔴") : i === results.length ? "🔘" : "⚪")).join(" ")
       : "";
     const score = results.length ? ` · ${results.filter(Boolean).length} of ${results.length} right so far` : "";
+    // At the code: only the explanation, just above the highlighted lines. The question and the answer buttons are in
+    // the chat alone, so the quiz is never shown twice.
+    void pills;
+    void score;
+    const lines = `${file.start}${file.end > file.start ? `-${file.end}` : ""}`;
     const body = new vscode.MarkdownString(
-      `${pills ? `${pills}${score}\n\n` : ""}` +
-      `**Question ${number}${total ? ` of ${total}` : ""}${scope}**\n\n${q.explanation}\n\n` +
-      `*Look at lines ${file.start}${file.end > file.start ? `-${file.end}` : ""}.*\n\n**True or false?** ${q.statement}`,
+      `**What this code does** · question ${number}${total ? ` of ${total}` : ""}${scope}\n\n${q.explanation}\n\n` +
+      `*The highlighted lines below (${lines}) show it. Answer the question in the Explain chat.*`,
     );
-    this.thread = this.controller.createCommentThread(uri, range, [
-      { body, mode: vscode.CommentMode.Preview, author: { name: "Explain quiz" } },
+    const above = Math.max(file.start - 2, 0); // a comment box sits under its line: anchor it on the line above
+    this.thread = this.controller.createCommentThread(uri, new vscode.Range(above, 0, above, 0), [
+      { body, mode: vscode.CommentMode.Preview, author: { name: "Explain" } },
     ]);
     this.thread.label = `Quiz · ${commit.commit.slice(0, 7)} #${commit.step}`;
-    this.thread.contextValue = "explainQuiz";
-    this.thread.canReply = true;
+    this.thread.contextValue = "explainQuizExplanation";
+    this.thread.canReply = false;
     this.thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
     this.range = { uri, range };
     this.paint();

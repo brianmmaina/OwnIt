@@ -45,7 +45,7 @@ export const PLANNER_ALLOWED = [
 /** Which agent this is: the chat's grill-me while the feature is planned, the chat's explainer once it is seeded,
  * or the writer: a second explainer session, never shown, that writes each new commit's explanation in the
  * background so the chat's session is always free for the engineer. */
-export type Role = "planner" | "explainer" | "writer";
+export type Role = "planner" | "explainer" | "writer" | "quizzer";
 
 import { describeProgress, Message, newProgress, parseEvent, Progress, trackProgress } from "./events";
 
@@ -118,7 +118,8 @@ export class Explainer {
       // The conversation so far, so a reload does not empty the chat.
       this.messages.push(...this.state.get<Message[]>(this.key("chat"), []));
     }
-    const { command: claude, explainerModel } = agent();
+    const { command: claude, explainerModel: chatModel, quizModel } = agent();
+    const explainerModel = role === "quizzer" ? quizModel : chatModel;
     const args = [
       "-p",
       "--input-format", "stream-json",
@@ -152,7 +153,7 @@ export class Explainer {
     } else if (role === "planner") {
       this.push({ role: "info", text: `Planning ${feature} with grill-me.` });
       this.write(`/explain-grill-me ${feature}`, { label: "Starting the interview…" });
-    } else if (role === "writer") {
+    } else if (role === "writer" || role === "quizzer") {
       this.write(`/explain-review ${feature}`, { quiet: true, label: "Getting ready…" });
     } else {
       this.push({ role: "info", text: `Explainer started for ${feature}.` });
@@ -171,10 +172,38 @@ export class Explainer {
   /** Forget the saved session so the next start begins fresh. */
   reset(): void {
     if (this.feature) {
+      // The conversation is kept, not lost: it moves into the feature's history, which the chat can show again.
+      // Only the chat's own agents: the background writer's and quizzer's logs are not conversations.
+      if ((this.role === "explainer" || this.role === "planner") &&
+          this.messages.some((m) => m.role === "you" || (m.role === "explainer" && !m.quiet))) {
+        const stamp = new Date().toLocaleString();
+        this.state.update(this.historyKey(), [...this.history(), { role: "info", text: `Earlier session · until ${stamp}` },
+          ...this.messages.filter((m) => m.role !== "error")].slice(-600));
+      }
       this.state.update(this.key("session"), undefined);
       this.state.update(this.key("chat"), undefined);
     }
     this.stop();
+  }
+
+  private historyKey(feature = this.feature): string {
+    return `explain.history.${feature}`;
+  }
+
+  /** Past sessions' messages for this feature (what reset() archived), oldest first. */
+  history(): Message[] {
+    return this.feature ? this.state.get<Message[]>(this.historyKey(), []) : [];
+  }
+
+  /** Brings the archived history back into the chat, above the current conversation. */
+  showHistory(): void {
+    const past = this.history();
+    if (past.length) {
+      this.messages.unshift(...past.map((m) => ({ ...m, quiet: false })), { role: "info", text: "Current session" });
+      this.state.update(this.historyKey(), undefined);
+      this.save();
+      this.changed.fire();
+    }
   }
 
   /** Sends a message; resolves with the text the explainer ends that turn with. */

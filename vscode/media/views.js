@@ -369,7 +369,8 @@
       <div class="setting">
         <div class="heading">Claude Code</div>
         <label class="field"><span class="muted small">Coder model</span><select class="coder-model">${modelOptions(state.agent.coderModel)}</select></label>
-        <label class="field"><span class="muted small">grill-me, explainer and quiz model</span><select class="explainer-model">${modelOptions(state.agent.explainerModel)}</select></label>
+        <label class="field"><span class="muted small">grill-me and explainer model</span><select class="explainer-model">${modelOptions(state.agent.explainerModel)}</select></label>
+        <label class="field"><span class="muted small">Quiz questions model (prepares them ahead; a faster one is ready sooner. default: the explainer's)</span><select class="quiz-model">${modelOptions(state.agent.quizModel)}</select></label>
         <label class="field"><span class="muted small">Claude Code command (empty: <code>claude</code> from PATH)</span>
           <input type="text" class="command" value="${esc(state.agent.command)}" placeholder="claude" spellcheck="false"></label>
       </div>
@@ -401,7 +402,7 @@
         test_command: app.querySelector(".test-command").value.trim(),
         profile: app.querySelector('input[name="profile"]:checked')?.value, currentProfile: profile.configured ? profile.id : null,
         coderModel: app.querySelector(".coder-model").value,
-        explainerModel: app.querySelector(".explainer-model").value, command: app.querySelector(".command").value.trim(),
+        explainerModel: app.querySelector(".explainer-model").value, quizModel: app.querySelector(".quiz-model").value, command: app.querySelector(".command").value.trim(),
         you: { profile: app.querySelector('input[name="you-profile"]:checked')?.value || "custom",
           detail: app.querySelector(".you-detail").value, familiarity: app.querySelector(".you-familiarity").value,
           about: app.querySelector(".you-about").value.trim(), walkthrough: app.querySelector(".you-walkthrough").checked } });
@@ -828,6 +829,14 @@
       if (m.role === "info") return `<div class="msg divider"${tag}><span>${esc(m.text)}</span></div>`;
       return `<div class="msg ${m.role}">${esc(m.text)}</div>`;
     }).join("");
+    // Past sessions (what Restart archived): one link at the top brings them back into the log.
+    if (state.history) {
+      const link = document.createElement("div");
+      link.className = "msg divider";
+      link.innerHTML = `<span><a href="#" class="show-history">Show earlier conversations (${state.history} messages)</a></span>`;
+      link.querySelector("a").addEventListener("click", (e) => { e.preventDefault(); post({ type: "history" }); });
+      chat.log.prepend(link);
+    }
     chat.log.querySelectorAll(".msg.explainer").forEach(linkify);
     drawDiagrams(chat.log);
     // Buttons work on the newest message only, and only until the engineer answers it: a finished message is
@@ -886,16 +895,16 @@
     // An approval-quiz question: explanation, where to look (a link to the lines), then a true/false statement.
     // The editor also opens those lines and asks it there; answering either place sends the same reply.
     // A whole round in one message (the extension asks it): one card at a time, earlier ones with your answer.
-    const tfCount = bubble.querySelectorAll("code.language-truefalse").length;
+    const tfCount = bubble.querySelectorAll("code.language-truefalse, code.language-choice").length;
     let tfIndex = 0;
-    block("truefalse", (text) => {
+    const tfCard = (text) => {
       const field = (name) => (new RegExp(`^\\s*${name}:\\s*(.*)$`, "im").exec(text) || [])[1] || "";
       const scope = field("Scope");
       const i = tfIndex++;
       const batch = live ? state.quizBatch : undefined;
       // A True/False pair shows only the version the extension picked; without the pick (an earlier round, or after a
-      // reload) neither is shown, since the True one would give the answer away.
-      const statement = (batch && batch.statements && batch.statements[i]) || field("Statement");
+      // reload) neither is shown, since the True one would give the answer away. A choice block shows its question.
+      const statement = (batch && batch.statements && batch.statements[i]) || field("Statement") || field("Question");
       if (batch && i > batch.index) {
         const later = document.createElement("span"); // not asked yet
         later.hidden = true;
@@ -911,12 +920,15 @@
           `<span class="pill-dot ${k < batch.index ? (batch.results[k] ? "right" : "wrong") : k === batch.index ? "current" : ""}"></span>`).join("")}</span>
           <span class="muted small">${batch.index ? `${batch.results.filter(Boolean).length} of ${batch.index} right so far · ` : ""}${tfCount - batch.index} left</span></div>` : "";
       const el = card("quiz-tf", `${label}${scope ? ` · ${scope}` : ""}`,
-        `${progress}<div class="tf-explanation">${esc(field("Explanation"))}</div>
-         ${field("Where") ? `<div class="tf-where small">Look at ${esc(field("Where"))}</div>` : ""}
-         ${statement ? `<div class="tf-statement"><b>${esc(statement)}</b></div>` : ""}`);
-      el.append(quiz(["True", "False"], live && !!statement));
+        `${progress}<div class="tf-explanation" hidden>${esc(field("Explanation"))}</div>
+         ${field("Where") ? `<div class="tf-where small">Where to look: ${esc(field("Where"))} (highlighted in the editor)</div>` : ""}
+         ${statement ? `<div class="tf-part muted small">${batch && batch.options && batch.options[i] ? "Question: pick one" : "Question: is this true or false?"}</div>
+         <div class="tf-statement"><b>${esc(statement)}</b></div>` : ""}`);
+      el.append(quiz((batch && batch.options && batch.options[i]) || ["True", "False"], live && !!statement));
       return el;
-    });
+    };
+    block("truefalse", tfCard);
+    block("choice", tfCard);
     block("trace", (text) => card("trace", "How it runs", `<ol>${lines(text).map((l) => `<li>${esc(l)}</li>`).join("")}</ol>`));
     block("risk", (text) => card("callout risk", "What could break", `<div>${esc(text)}</div>`));
     block("tested", (text) => card("callout tested", "What was tested", `<div>${esc(text)}</div>`));
