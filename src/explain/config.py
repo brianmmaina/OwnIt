@@ -18,7 +18,10 @@ DEFAULTS = {
     "test_command": None,  # what `explain test` runs at a commit; None: guessed (testing.command_for)
     "test_timeout": 300,  # seconds
     "quiz_questions": 5,  # true/false questions in each commit's first quiz round (3-10)
+    "ponytail": "full",  # ponytail mode: lite, full, ultra, off
 }
+
+PONYTAIL_MODES = {"lite", "full", "ultra", "off"}
 
 
 # --- salvaged: jerrylin96/git-signoff skills/git-signoff/attest.py lines 777-806 @ c892880 (path renamed; merge with DEFAULTS is new work) ---
@@ -63,7 +66,7 @@ def integration_branch(repo: GitRepo, config: Mapping[str, object]) -> tuple[str
 # --- end salvaged skills/git-signoff/attest.py 777-806 ---
 
 
-SETTABLE = ("integration_branch", "max_unverified", "require_quiz", "test_command", "test_timeout", "quiz_questions")
+SETTABLE = ("integration_branch", "max_unverified", "require_quiz", "test_command", "test_timeout", "quiz_questions", "ponytail")
 
 
 def write(root: str, changes: Mapping[str, str]) -> dict:
@@ -98,6 +101,10 @@ def write(root: str, changes: Mapping[str, str]) -> dict:
             if not 1 <= number <= 10:
                 raise ExplainError(EXIT_USAGE, "max_unverified must be between 1 and 10")
             data[key] = number
+        elif key == "ponytail":
+            if value not in PONYTAIL_MODES:
+                raise ExplainError(EXIT_USAGE, f"ponytail must be one of {', '.join(sorted(PONYTAIL_MODES))}, got {value!r}")
+            data[key] = value
         elif value:
             if not BRANCH_NAME_RE.match(value) or value.startswith(("explain/", "explain-work/")):
                 raise ExplainError(EXIT_USAGE, f"integration_branch must be a branch name, got {value!r}")

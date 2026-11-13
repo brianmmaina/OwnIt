@@ -141,7 +141,8 @@ def test_target_falls_back_to_the_current_branch(tmp_path, monkeypatch):
 def test_config_set_and_validation(repo):
     result = run("config", "--set", "max_unverified=3", "--set", "integration_branch=main")
     assert result["settings"] == {"integration_branch": "main", "max_unverified": 3, "require_quiz": True,
-                                  "test_command": None, "test_timeout": 300, "quiz_questions": 5}
+                                  "test_command": None, "test_timeout": 300, "quiz_questions": 5,
+                                  "ponytail": "full"}
     assert result["initialized"] is False  # no hook in .claude/settings.json yet
     assert "main" in result["branches"]
     assert run("config", "--set", "max_unverified=0")["code"] == 2
@@ -152,6 +153,10 @@ def test_config_set_and_validation(repo):
     changed = run("config", "--set", "require_quiz=false", "--set", "test_command=make test")["settings"]
     assert changed["require_quiz"] is False and changed["test_command"] == "make test"
     assert run("config", "--set", "integration_branch=")["settings"]["integration_branch"] is None
+    # ponytail setting
+    assert run("config", "--set", "ponytail=lite")["settings"]["ponytail"] == "lite"
+    assert run("config", "--set", "ponytail=off")["settings"]["ponytail"] == "off"
+    assert run("config", "--set", "ponytail=aggressive")["code"] == 2
 
 
 def test_init_commit_works_when_claude_dir_is_gitignored(tmp_path, monkeypatch):

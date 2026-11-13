@@ -192,7 +192,7 @@ def _config(args):
         "settings": {"integration_branch": config.read_config(root).get("integration_branch"),
                      "max_unverified": settings["max_unverified"], "require_quiz": settings["require_quiz"],
                      "test_command": settings["test_command"], "test_timeout": settings["test_timeout"],
-                     "quiz_questions": settings["quiz_questions"]},
+                     "quiz_questions": settings["quiz_questions"], "ponytail": settings["ponytail"]},
         "target": {"name": target, "source": source},
         "branches": branches,
     }
