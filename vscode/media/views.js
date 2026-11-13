@@ -338,6 +338,12 @@
           <input type="number" class="ahead" min="1" max="10" value="${s.max_unverified}"></label>
       </div>
       <div class="setting">
+        <label class="field"><span class="heading">Quiz questions per commit</span>
+          <span class="muted small">True/false questions in the quiz before each approval, from a single function up to
+            the whole commit (3 to 10). 80% or more passes.</span>
+          <input type="number" class="quiz-questions" min="3" max="10" value="${s.quiz_questions ?? 5}"></label>
+      </div>
+      <div class="setting">
         <label class="field"><span class="heading">Test command</span>
           <span class="muted small">What the explainer runs at each commit, in a scratch copy of it. Empty: guessed
             (npm, pnpm or yarn test, go test, cargo test, or pytest with the project's .venv).</span>
@@ -383,7 +389,15 @@
         err.hidden = false;
         return;
       }
+      const questions = Number(app.querySelector(".quiz-questions").value);
+      if (!(Number.isInteger(questions) && questions >= 3 && questions <= 10)) {
+        const err = app.querySelector(".save-error");
+        err.textContent = "Quiz questions must be a whole number from 3 to 10.";
+        err.hidden = false;
+        return;
+      }
       post({ type: "save", integration_branch: app.querySelector(".branch").value, max_unverified: ahead,
+        quiz_questions: questions,
         test_command: app.querySelector(".test-command").value.trim(),
         profile: app.querySelector('input[name="profile"]:checked')?.value, currentProfile: profile.configured ? profile.id : null,
         coderModel: app.querySelector(".coder-model").value,
@@ -519,7 +533,7 @@
     const unread = show.files.filter((f) => !read.has(f.path)).length;
     const locked = unread > 0 || state.quizzing;
     const gate = !isNext ? ""
-      : state.quizzing ? `<div class="gate blue-text small">Quiz in progress in the chat. The approval is recorded when you pass. <a href="#" class="cancel-quiz">Cancel quiz</a></div>`
+      : state.quizzing ? `<div class="gate blue-text small">${quizProgress(state.quizRounds, state.quizQuestions)}Quiz in progress: answer at the highlighted code or in the chat. 80% or more passes and records the approval. <a href="#" class="cancel-quiz">Cancel quiz</a></div>`
       : unread ? `<div class="gate muted small">Scroll to the end of ${unread} more file${unread === 1 ? "" : "s"} to unlock Approve. Patch and Reject work now.</div>`
       : row.quiz === "fail" ? `<div class="gate amber-text small">Last quiz not passed. Approve to try again, or ask the explainer first.</div>`
       : `<div class="gate muted small">Every file read. Approve starts a short quiz in the chat.</div>`;
@@ -729,16 +743,23 @@
           <button class="secondary small-btn" data-ask="run">Show me how it runs</button>
           <button class="secondary small-btn" data-say="Say that more simply.">Simpler</button>
           <button class="secondary small-btn" data-say="Go on.">Go on</button></div>
-        <div class="composer"><textarea rows="2" placeholder="Ask, or answer the question"></textarea>
+        <div class="composer"><textarea rows="3" placeholder="Ask, or answer the question"></textarea>
         <button>Send</button></div></div>`;
       app.querySelectorAll("[data-ask]").forEach((el) => el.addEventListener("click", () => post({ type: "ask", kind: el.dataset.ask })));
       app.querySelectorAll("[data-say]").forEach((el) => el.addEventListener("click", () => post({ type: "send", text: el.dataset.say })));
       chat = { log: app.querySelector(".log"), activity: app.querySelector(".activity"), area: app.querySelector("textarea") };
+      // The box grows with what is typed, up to 40% of the panel, then scrolls; it shrinks back after sending.
+      const grow = () => {
+        chat.area.style.height = "auto";
+        chat.area.style.height = `${Math.min(chat.area.scrollHeight + 2, Math.round(window.innerHeight * 0.4))}px`;
+      };
+      chat.area.addEventListener("input", grow);
       const send = () => {
         const text = chat.area.value.trim();
         if (text) {
           post({ type: "send", text });
           chat.area.value = "";
+          grow();
         }
       };
       app.querySelector(".composer button").addEventListener("click", send);
@@ -772,12 +793,12 @@
     const last = [...chat.log.querySelectorAll(".msg:not(.divider):not(.tool)")].pop();
     chat.log.querySelectorAll(".msg.explainer").forEach((bubble) => cards(bubble, state, bubble === last));
     chat.activity.innerHTML = !state.running ? "Not running. Send a message to start it."
-      : state.busy ? `<span class="spinner" aria-hidden="true"></span>${esc(state.activity || "Thinking…")}` : "";
+      : state.busy ? `<span class="spinner" aria-hidden="true"></span>${esc(state.activity || "Thinking…")}${elapsed(state.since)}` : "";
     if (state.draft) drawDraft(state.draft, false);
     else if (state.running && state.busy && !state.messages.some((m) => m.role === "explainer" && !m.quiet)) {
       const wait = document.createElement("div");
       wait.className = "msg explainer loading";
-      wait.innerHTML = `<span class="spinner" aria-hidden="true"></span>${esc(state.activity || "Getting ready…")}`;
+      wait.innerHTML = `<span class="spinner" aria-hidden="true"></span>${esc(state.activity || "Getting ready…")}${elapsed(state.since)}`;
       chat.log.append(wait);
     }
     if (atBottom) chat.log.scrollTop = chat.log.scrollHeight;
@@ -820,6 +841,38 @@
       });
       return el;
     });
+    // An approval-quiz question: explanation, where to look (a link to the lines), then a true/false statement.
+    // The editor also opens those lines and asks it there; answering either place sends the same reply.
+    // A whole round in one message (the extension asks it): one card at a time, earlier ones with your answer.
+    const tfCount = bubble.querySelectorAll("code.language-truefalse").length;
+    let tfIndex = 0;
+    block("truefalse", (text) => {
+      const field = (name) => (new RegExp(`^\\s*${name}:\\s*(.*)$`, "im").exec(text) || [])[1] || "";
+      const scope = field("Scope");
+      const i = tfIndex++;
+      const batch = live && tfCount > 1 ? state.quizBatch : undefined;
+      const statement = (batch && batch.statements && batch.statements[i]) || field("Statement") || field("True");
+      if (batch && i > batch.index) {
+        const later = document.createElement("span"); // not asked yet
+        later.hidden = true;
+        return later;
+      }
+      if (batch && i < batch.index) {
+        return card("quiz-tf done", `Question ${i + 1} of ${tfCount}`,
+          `<div class="tf-statement">${esc(statement)}</div><div class="muted small">You: ${esc(batch.answers[i] || "")}</div>`);
+      }
+      const label = batch ? `Question ${i + 1} of ${tfCount}` : "True or false";
+      // Progress: a pill per question (green right, red wrong, ringed current, empty to come) and the score so far.
+      const progress = batch ? `<div class="tf-progress"><span class="pills">${Array.from({ length: tfCount }, (_, k) =>
+          `<span class="pill-dot ${k < batch.index ? (batch.results[k] ? "right" : "wrong") : k === batch.index ? "current" : ""}"></span>`).join("")}</span>
+          <span class="muted small">${batch.index ? `${batch.results.filter(Boolean).length} of ${batch.index} right so far · ` : ""}${tfCount - batch.index} left</span></div>` : "";
+      const el = card("quiz-tf", `${label}${scope ? ` · ${scope}` : ""}`,
+        `${progress}<div class="tf-explanation">${esc(field("Explanation"))}</div>
+         ${field("Where") ? `<div class="tf-where small">Look at ${esc(field("Where"))}</div>` : ""}
+         <div class="tf-statement"><b>${esc(statement)}</b></div>`);
+      el.append(quiz(["True", "False"], live));
+      return el;
+    });
     block("trace", (text) => card("trace", "How it runs", `<ol>${lines(text).map((l) => `<li>${esc(l)}</li>`).join("")}</ol>`));
     block("risk", (text) => card("callout risk", "What could break", `<div>${esc(text)}</div>`));
     block("tested", (text) => card("callout tested", "What was tested", `<div>${esc(text)}</div>`));
@@ -842,6 +895,33 @@
       pre.replaceWith(quiz(options, live));
     });
   }
+
+  // The running quiz in the Review view: the current round's name and score, and a dot per question (green right,
+  // red wrong, outlined still to come; a retest's length is not known ahead, so it shows only what was answered).
+  const ROUND_NAMES = { first: "Round 1", "retest-missed": "Retest of the misses", "retest-commit": "Retest of the commit" };
+  function quizProgress(rounds, size) {
+    if (!rounds || !rounds.length) return "";
+    const round = rounds[rounds.length - 1];
+    const name = rounds.length > 1 && round.kind !== "first" ? `${ROUND_NAMES[round.kind]} (round ${rounds.length})`
+      : ROUND_NAMES[round.kind] || `Round ${rounds.length}`;
+    const left = round.kind === "retest-missed" ? 0 : Math.max((size || 0) - round.questions.length, 0);
+    const dots = round.questions.map((q) => `<span class="quiz-dot ${q.correct ? "right" : "wrong"}" title="${esc(q.statement)}"></span>`)
+      .concat(Array.from({ length: left }, () => `<span class="quiz-dot"></span>`)).join("");
+    return `<div class="quiz-progress">${esc(name)} · ${esc(round.score)} right <span class="quiz-dots">${dots}</span></div>`;
+  }
+
+  // How long the agent's current turn has been running ("· 1m 05s"), ticking once a second, so a long read or plan
+  // shows it is still moving.
+  function elapsed(since) {
+    return since ? ` <span class="elapsed muted" data-since="${since}"></span>` : "";
+  }
+  function tick() {
+    document.querySelectorAll(".elapsed[data-since]").forEach((el) => {
+      const s = Math.max(0, Math.floor((Date.now() - Number(el.dataset.since)) / 1000));
+      el.textContent = s < 5 ? "" : `· ${s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`}`;
+    });
+  }
+  setInterval(tick, 1000);
 
   const SURE = ["Guess", "Fairly sure", "Sure"];
   function quiz(options, live) {

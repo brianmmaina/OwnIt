@@ -57,7 +57,7 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
 - **Input:** the engineer.
 - **Output:** a confirmed summary, kept in the conversation.
 - **Who:** engineer talks, explain agent listens.
-- **Code:** `skills/grill-me` §2. Keep.
+- **Code:** `skills/explain-grill-me` §2. Keep.
 
 ## 2. Grill-me
 
@@ -66,7 +66,7 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
 - **Input:** the confirmed spec and the codebase.
 - **Output:** `plan.md` (CONTRACT §1), which must pass `explain plan check`. One step = one commit.
 - **Who:** explain agent.
-- **Code:** `skills/grill-me`, `plan.py`, `profiles.py`. Keep.
+- **Code:** `skills/explain-grill-me`, `plan.py`, `profiles.py`. Keep.
 
 ## 3. Gate approval
 
@@ -240,8 +240,9 @@ Bash; an MCP server (`explain mcp`) can come later.
   starts in the main checkout with a fixed read-only tool list. The engineer sees it only as the Explainer chat in
   the panel; the extension also sends it "New commits to explain." and "Ready to sign off." itself.
 - **Coding agent:** an interactive Claude Code session in the A worktree, with explain-code, in a terminal in the
-  bottom panel. Started with `--permission-mode acceptEdits` (every edit is reviewed as a commit anyway);
-  `explain init` allows its routine commands, so the terminal only asks the engineer about unusual ones.
+  bottom panel. Started with `--permission-mode bypassPermissions`: its worktree is under `.git`, where Claude Code
+  otherwise asks before every edit. Every edit is reviewed as a commit anyway, and the hook still keeps it off the
+  engineer's commands.
 - **Explain panel (extension):** the left sidebar holds Commits (the B/A graph) and Review (explanation, impact,
   approve / patch / reject); the Explainer chat is an editor column on the right. Clicking a file opens VS Code's diff in the middle,
   with the explanation's Notes pinned to the changed lines as comment threads. It calls the CLI; it runs the
@@ -280,7 +281,7 @@ unexplained and the agent is idle, sends it "New commits to explain."; when `don
      worktree; create the shared dir.
   2. Planning: grill-me in the Explainer chat (Davide's half); a plan.md file only from the command palette.
   3. On gate approval, `explain seed <feature>` writes `scoping.md`; the extension opens the coder's terminal in
-     the bottom panel (`claude --permission-mode acceptEdits "/explain-code <f>"` in the A worktree) and starts the
+     the bottom panel (`claude --permission-mode bypassPermissions "/explain-code <f>"` in the A worktree) and starts the
      explain agent in the background (`/explain-review <f>`).
 
   Opening a terminal is only a convenience: the engineer can run the same commands by hand, in any harness.

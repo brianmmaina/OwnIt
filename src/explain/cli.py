@@ -82,10 +82,22 @@ def build_parser() -> argparse.ArgumentParser:
     command("explanation").add_argument("sha")  # the text comes on stdin
     quiz_parser = command("quiz")
     quiz_parser.add_argument("sha")
-    quiz_parser.add_argument("--result", choices=quiz.RESULTS, required=True)
-    quiz_parser.add_argument("--summary", required=True)
+    # Either the outcome (--result, --summary) or one answered question (--answer and the flags after it).
+    quiz_parser.add_argument("--result", choices=quiz.RESULTS)
+    quiz_parser.add_argument("--summary")
     quiz_parser.add_argument("--asked", type=int, default=0)
     quiz_parser.add_argument("--missed", type=int, default=0)
+    quiz_parser.add_argument("--answer", help="the engineer's answer: true, false, A-D or dont-know")
+    quiz_parser.add_argument("--round", type=int, default=1, help="1-based; the next number starts a new round")
+    quiz_parser.add_argument("--kind", choices=quiz.KINDS, default="first")
+    quiz_parser.add_argument("--scope", choices=quiz.SCOPES)
+    quiz_parser.add_argument("--statement", help="the true/false statement, or the multiple-choice question")
+    quiz_parser.add_argument("--correct", choices=("true", "false"), help="whether the answer was right")
+    quiz_parser.add_argument("--where", default="", help="path:line or path:start-end")
+    quiz_parser.add_argument("--explanation", default="")
+    quiz_parser.add_argument("--confidence", choices=quiz.CONFIDENCE)
+    quiz_parser.add_argument("--why", default="")
+    command("quiz-log").add_argument("--out", help="also copy the page to this file")
     engineer_parser = command("engineer")  # no --kind: print what is known
     engineer_parser.add_argument("--kind", help="add a note: solid, shaky or misconception")
     engineer_parser.add_argument("--text", help="the note, one line")
@@ -178,7 +190,8 @@ def _config(args):
         "initialized": os.path.isfile(os.path.join(root, config.CONFIG_RELPATH)) and _has_hook(root),
         "settings": {"integration_branch": config.read_config(root).get("integration_branch"),
                      "max_unverified": settings["max_unverified"], "require_quiz": settings["require_quiz"],
-                     "test_command": settings["test_command"], "test_timeout": settings["test_timeout"]},
+                     "test_command": settings["test_command"], "test_timeout": settings["test_timeout"],
+                     "quiz_questions": settings["quiz_questions"]},
         "target": {"name": target, "source": source},
         "branches": branches,
     }
@@ -282,6 +295,7 @@ def _explanation(args):
 def _show(args):
     repo = _repo()
     result = impact.show(repo, state.feature_from(repo, args.feature), args.sha)
+    result["quiz_questions"] = int(_settings(repo)["quiz_questions"])  # the explainer sizes the quiz from show
     lines = [f"{result['commit'][:7]} #{result['step']} {result['subject']}"]
     lines += [f"  {f['status']:<8} {f['path']} +{f['added']} -{f['removed']}" for f in result["files"]]
     lines += [f"  {s['change']:<8} {s['name']} ({s['file']}:{s['line']})" for s in result["symbols"]]
@@ -299,8 +313,34 @@ def _test(args):
 def _quiz(args):
     repo = _repo()
     feature = state.feature_from(repo, args.feature)
+    if args.answer is not None:
+        if args.result is not None:
+            raise ExplainError(EXIT_USAGE, "record an answer or a result, not both")
+        if args.scope is None or args.statement is None or args.correct is None:
+            raise ExplainError(EXIT_USAGE, "an answer needs --scope, --statement and --correct")
+        result = quiz.answer(repo, feature, args.sha, args.round, args.kind, args.scope, args.statement, args.answer,
+                             args.correct == "true", args.where, args.explanation, args.confidence, args.why)
+        return result, f"round {result['round']} ({result['kind']}): {result['score']} for {result['commit'][:7]}"
+    if args.result is None or args.summary is None:
+        raise ExplainError(EXIT_USAGE, "give --result and --summary, or record an answer with --answer")
     result = quiz.put(repo, feature, args.sha, args.result, args.summary, args.asked, args.missed)
     return result, f"quiz {args.result} for {result['commit'][:7]}; the panel records the approval"
+
+
+def _quiz_log(args):
+    repo = _repo()
+    feature = state.feature_from(repo, args.feature)
+    text = quiz.render_log(repo, feature)
+    if args.out:
+        out = os.path.abspath(args.out)
+        try:
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            with open(out, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+        except OSError as exc:
+            raise ExplainError(EXIT_USAGE, f"could not write {out} ({exc})") from exc
+    return {"path": quiz.log_path(repo, feature), "out": os.path.abspath(args.out) if args.out else None,
+            "text": text}, text
 
 
 def _engineer(args):
@@ -391,7 +431,7 @@ def _hook() -> int:
 
 HANDLERS = {"config": _config, "features": _features, "profile": _profile, "spec": _spec, "init": _init, "attest": _attest,
             "seed": _seed, "start": _start, "status": _status, "show": _show, "plan": _plan, "next": _next,
-            "commit": _commit, "explanation": _explanation, "quiz": _quiz, "test": _test, "interview": _interview,
+            "commit": _commit, "explanation": _explanation, "quiz": _quiz, "quiz-log": _quiz_log, "test": _test, "interview": _interview,
             "engineer": _engineer, "verdict": _verdict, "steer": _steer, "discard": _discard, "allow": _allow}
 
 

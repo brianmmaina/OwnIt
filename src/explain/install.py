@@ -18,8 +18,20 @@ from explain.config import CONFIG_RELPATH
 from explain.errors import EXIT_USAGE, ExplainError
 from explain.gitops import GitRepo
 
-SKILLS = ("grill-me", "explain-code", "explain-review")
+SKILLS = ("explain-grill-me", "explain-code", "explain-review")
 SKILLS_SRC = Path(__file__).resolve().parents[2] / "skills"  # the explain checkout (editable install)
+# Explain's planning skill used to be .claude/skills/grill-me, a name engineers' own skills also use. init removes
+# that old copy, but only when it is Explain's (it hands the plan to `explain plan save`), never someone's own.
+LEGACY_SKILL = Path(".claude") / "skills" / "grill-me" / "SKILL.md"
+LEGACY_MARK = "explain plan save"
+
+
+def _legacy_skill(repo_root: Path) -> Path | None:
+    path = repo_root / LEGACY_SKILL
+    try:
+        return path if LEGACY_MARK in path.read_text(encoding="utf-8") else None
+    except OSError:
+        return None
 HOOK = {"matcher": "*", "hooks": [{"type": "command", "command": "explain hook"}]}
 # PreToolUse decides; the others only tell the panel when the coder waits on the engineer (explain.hook.track).
 HOOK_EVENTS = {
@@ -30,8 +42,8 @@ HOOK_EVENTS = {
     "Stop": {"hooks": HOOK["hooks"]},
 }
 # The coder's routine commands, so its terminal only asks about the unusual ones.
-# Edits need no entry: the panel starts the coder with --permission-mode acceptEdits,
-# because every edit is reviewed as a commit anyway.
+# The panel starts the coder with --permission-mode bypassPermissions (its worktree is under .git, where Claude Code
+# asks before every edit otherwise), so this list matters when the coder is started by hand.
 ALLOW = ("Bash(explain next:*)", "Bash(explain commit:*)", "Bash(explain status:*)", "Bash(python -m pytest:*)",
          "Bash(pytest:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)")
 
@@ -90,6 +102,10 @@ def commit_setup(repo_root: Path) -> str | None:
     # -f: many repos ignore .claude/ (personal settings). These files are Explain's and must be committed anyway,
     # or the coder's worktree would start without the hooks and skills. Only these exact paths are forced.
     repo.git("add", "-f", "--", *paths)
+    legacy = LEGACY_SKILL.as_posix()
+    if not (repo_root / LEGACY_SKILL).exists() and repo.out("ls-files", "--", legacy):
+        repo.git("rm", "-q", "--cached", "--", legacy)  # init removed Explain's old grill-me copy
+        paths.append(legacy)
     if not repo.out("diff", "--cached", "--name-only", "--", *paths):
         return None
     repo.git("commit", "-q", "-m", "Explain: set up this repository", "--", *paths)
@@ -130,4 +146,11 @@ def run_init(repo_root: Path) -> list[Path]:
         target = _guard(repo_root, repo_root / ".claude" / "skills" / name / "SKILL.md")
         shutil.copyfile(SKILLS_SRC / name / "SKILL.md", target)
         written.append(target)
+    legacy = _legacy_skill(repo_root)
+    if legacy is not None:
+        legacy.unlink()
+        try:
+            legacy.parent.rmdir()  # only if nothing else is in it
+        except OSError:
+            pass
     return written

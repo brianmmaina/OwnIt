@@ -120,6 +120,21 @@
         "category": "Explain"
       },
       {
+        "command": "explain.quizTrue",
+        "title": "True",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.quizFalse",
+        "title": "False",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.quizDontKnow",
+        "title": "I don't know",
+        "category": "Explain"
+      },
+      {
         "command": "explain.settings",
         "title": "Settings",
         "category": "Explain",
@@ -294,11 +309,38 @@
           "command": "explain.replyNote",
           "group": "inline",
           "when": "commentController == explain-notes"
+        },
+        {
+          "command": "explain.quizTrue",
+          "group": "inline@1",
+          "when": "commentController == explain-quiz && commentThread == explainQuiz"
+        },
+        {
+          "command": "explain.quizFalse",
+          "group": "inline@2",
+          "when": "commentController == explain-quiz && commentThread == explainQuiz"
+        },
+        {
+          "command": "explain.quizDontKnow",
+          "group": "inline@3",
+          "when": "commentController == explain-quiz && commentThread == explainQuiz"
         }
       ],
       "commandPalette": [
         {
           "command": "explain.replyNote",
+          "when": "false"
+        },
+        {
+          "command": "explain.quizTrue",
+          "when": "false"
+        },
+        {
+          "command": "explain.quizFalse",
+          "when": "false"
+        },
+        {
+          "command": "explain.quizDontKnow",
           "when": "false"
         },
         {
@@ -319,8 +361,7 @@
     "compile": "tsc --noEmit -p . && node scripts/copy-mermaid.js && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
     "package": "npm run compile && npm run bundle-core && vsce package --no-dependencies && node scripts/bundle-core.js --clean",
     "test": "esbuild test/events.test.ts --bundle --platform=node --outfile=out/events.test.js && node --test out/events.test.js",
-    "bundle-core": "node scripts/bundle-core.js",
-    "package:npm": "npm run package && node ../installer/stage.js"
+    "bundle-core": "node scripts/bundle-core.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

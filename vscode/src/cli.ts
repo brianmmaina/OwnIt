@@ -25,7 +25,19 @@ export type Row = {
   tests_run?: boolean | null;
   on_b?: boolean;
 };
-export type Quiz = { result: "pass" | "fail"; t: string; asked: number; missed: number; summary: string };
+export type QuizQuestion = {
+  scope: "function" | "file" | "commit";
+  explanation: string;
+  where: string;
+  statement: string;
+  answer: string;
+  correct: boolean;
+  confidence: "guess" | "fairly sure" | "sure" | null;
+  why: string;
+  t: string;
+};
+export type QuizRound = { kind: "first" | "retest-missed" | "retest-commit"; t: string; score: string; questions: QuizQuestion[] };
+export type Quiz = { result: "pass" | "fail"; t: string; asked: number; missed: number; summary: string; rounds?: QuizRound[] };
 export type Entry = {
   id: string;
   kind: "patch" | "reject" | "steer";
@@ -77,6 +89,8 @@ export type Show = {
   notes: { file: string; line: number; text: string }[];
   verdict: { action: string; by: string; t: string; entry: string | null } | null;
   quiz: Quiz | null;
+  quiz_rounds?: QuizRound[]; // the latest attempt's answers, also while the quiz runs
+  quiz_questions?: number; // the quiz_questions setting
   files: { path: string; status: "added" | "modified" | "deleted"; added: number; removed: number }[];
   symbols: { name: string; kind: string; file: string; line: number; end: number; change: "new" | "edited" }[];
   used_by: { symbol: string; file: string; line: number; text: string }[];
@@ -87,7 +101,7 @@ export type Show = {
 export type Profile = { configured: boolean; id: string; choices: { id: string; summary: string }[] };
 export type Config = {
   initialized: boolean;
-  settings: { integration_branch: string | null; max_unverified: number; test_command: string | null };
+  settings: { integration_branch: string | null; max_unverified: number; test_command: string | null; quiz_questions?: number };
   target: { name: string | null; source: string };
   branches: string[];
 };

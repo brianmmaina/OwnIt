@@ -206,6 +206,7 @@ def show(repo: GitRepo, feature: str, sha: str) -> dict:
         "notes": notes(record["explanation"]),
         "verdict": record["verdict"],
         "quiz": quiz.read(repo, feature, sha),
+        "quiz_rounds": quiz.rounds(repo, feature, sha),  # the latest attempt's answers, also while it runs
         "tests_run": testing.read(repo, feature, sha),
         "acceptance": acceptance(record["explanation"]),
         "files": files,

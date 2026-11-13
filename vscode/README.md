@@ -10,19 +10,21 @@ compatible) go with the PR.
 
 ## Install
 
-Save the `explain-vscode-<version>.tgz` file you were sent, then in a terminal, in the folder you saved it to:
+Explain installs from its source, so you (or your coding agent) can read the code before it runs. You need git,
+Node.js and access to the repository:
 
 ```bash
-npx ./explain-vscode-0.1.0.tgz
+git clone https://github.com/brianmmaina/explain.git
+cd explain
+node installer/install.js
 ```
 
-This needs Node.js (for `npx`). It installs Explain into VS Code; add `--insiders` for VS Code Insiders or
-`--cursor` for Cursor. Then reload VS Code, open the folder of a git repository and click the Explain icon in the
-activity bar. Explain is private: it is not on npm or the Marketplace, so please don't share the file.
+The last command builds the extension from the code in that folder (`npm ci`, pinned by `package-lock.json`, then
+`npm run package` in `vscode/`) and installs it into VS Code. Add `--insiders` for VS Code Insiders or `--cursor` for
+Cursor. Then reload VS Code, open the folder of a git repository and click the Explain icon in the activity bar.
 
-If the installer can't find the `code` command, it tells you how to add it. Or install by hand with the
-`explain-vscode-<version>.vsix` file: in VS Code **Extensions** view → `…` menu → **Install from VSIX…** → pick the
-file.
+To update: `git pull`, then run `node installer/install.js` again. If the installer can't find the `code` command,
+it tells you how to add it.
 
 The first time, Explain checks what it needs and offers a button for each missing piece:
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// npx ./explain-vscode-<version>.tgz: installs the Explain extension's VSIX (shipped next to this file) into VS Code, VS Code
-// Insiders (--insiders) or Cursor (--cursor) with their `--install-extension` CLI. Plain Node, no dependencies.
+// node installer/install.js, run from a clone of this repository: builds the extension from the source on disk
+// (`npm ci` then `npm run package` in vscode/) and installs that VSIX into VS Code, VS Code Insiders (--insiders) or
+// Cursor (--cursor) with their `--install-extension` CLI. What gets installed is the code in this clone, so people (or
+// their agent) can read it first. --no-build installs the VSIX the last build left. Plain Node, no dependencies.
 // Before installing it warns about what Explain needs at run time; the extension's first-run screen sets those up.
 "use strict";
 
@@ -9,7 +11,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const VSIX = path.join(__dirname, "explain-vscode.vsix");
+const VSCODE_DIR = path.join(__dirname, "..", "vscode");
 const WIN = process.platform === "win32";
 
 const EDITORS = {
@@ -77,16 +79,44 @@ function missing() {
   return out;
 }
 
+/** The VSIX `npm run package` writes for the extension's current version. */
+function vsixPath() {
+  const ext = JSON.parse(fs.readFileSync(path.join(VSCODE_DIR, "package.json"), "utf8"));
+  return path.join(VSCODE_DIR, `${ext.name}-${ext.version}.vsix`);
+}
+
+/** Runs npm in vscode/ with its output shown; true when it succeeds. */
+function npm(args) {
+  console.log(`\n> npm ${args.join(" ")}   (in vscode/)`);
+  const res = spawnSync(WIN ? "npm.cmd" : "npm", args, { cwd: VSCODE_DIR, stdio: "inherit", shell: WIN });
+  return !res.error && res.status === 0;
+}
+
+/** Builds the VSIX from this clone: the dependencies pinned by package-lock.json, then the extension and its bundled core. */
+function build() {
+  if (!output(WIN ? "npm.cmd" : "npm", ["--version"])) {
+    console.error("explain-vscode: building needs npm (it comes with Node.js).");
+    return false;
+  }
+  console.log("Building Explain from the source in this folder…");
+  if (!npm(["ci"]) || !npm(["run", "package"])) {
+    console.error("\nThe build failed; see the output above.");
+    return false;
+  }
+  return true;
+}
+
 function main(argv) {
   if (argv.includes("--help") || argv.includes("-h")) {
-    console.log("Usage: npx ./explain-vscode-<version>.tgz [--insiders | --cursor]\n\nInstalls the Explain extension into VS Code " +
-      "(or VS Code Insiders, or Cursor).");
+    console.log("Usage: node installer/install.js [--insiders | --cursor] [--no-build]\n\nBuilds the Explain extension from " +
+      "this clone and installs it into VS Code (or VS Code Insiders, or Cursor).\n--no-build installs the VSIX the last " +
+      "build left instead of building again.");
     return 0;
   }
   const name = argv.includes("--cursor") ? "cursor" : argv.includes("--insiders") ? "code-insiders" : "code";
   const editor = EDITORS[name];
-  if (!fs.existsSync(VSIX)) {
-    console.error(`explain-vscode: the extension file is missing from this package (${VSIX}).`);
+  if (!fs.existsSync(path.join(VSCODE_DIR, "package.json"))) {
+    console.error("explain-vscode: run this from a clone of the explain repository (vscode/ is missing).");
     return 1;
   }
   const gaps = missing();
@@ -99,7 +129,13 @@ function main(argv) {
     console.error(`Could not find the \`${name}\` command for ${editor.label}.\n${editor.help}\nThen run this again.`);
     return 1;
   }
-  console.log(`Installing Explain into ${editor.label} (${cli})…`);
+  if (!argv.includes("--no-build") && !build()) return 1;
+  const VSIX = vsixPath();
+  if (!fs.existsSync(VSIX)) {
+    console.error(`explain-vscode: no built extension at ${VSIX}. Run this again without --no-build.`);
+    return 1;
+  }
+  console.log(`\nInstalling Explain into ${editor.label} (${cli})…`);
   const shell = WIN && /\.cmd$/i.test(cli);
   const res = spawnSync(shell ? `"${cli}"` : cli, ["--install-extension", shell ? `"${VSIX}"` : VSIX, "--force"],
     { stdio: "inherit", shell });
