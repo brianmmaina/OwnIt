@@ -83,7 +83,7 @@ def test_init_writes_and_merges(tmp_path):
     assert settings["hooks"]["PreToolUse"] == [install.HOOK]
     assert json.loads((repo / ".explain" / "config.json").read_text())["integration_branch"] == "main"
     assert (repo / ".claude" / "skills" / "explain-code" / "SKILL.md").exists()
-    assert len(written) == 5
+    assert len(written) == 6
     assert settings["permissions"]["allow"] == list(install.ALLOW)
     assert set(settings["hooks"]) == set(install.HOOK_EVENTS)
     install.run_init(repo)  # again: neither the hook nor the allow list is added twice

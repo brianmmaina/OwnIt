@@ -157,6 +157,15 @@ preamble.
 
 Right after Gate 1 and the feature questions, draft `plan.md` yourself: split
 the feature into small steps, one commit each, in the order they must land.
+
+### Ponytail ladder
+
+Apply the Ponytail decision ladder when choosing the approach for each step.
+For every step, take the first option that fully works: skip it if it does not
+need to exist, reuse what is already in the codebase, use the standard library,
+use an installed dependency, make it a one-liner, and only then write new code.
+Write each step's `intent` so the coder knows which ladder rung applies.
+
 You determine everything:
 
 - **`touches`**: which files each step will modify (from your private

@@ -169,6 +169,7 @@ def test_init_commit_works_when_claude_dir_is_gitignored(tmp_path, monkeypatch):
     assert result["committed"]
     tracked = git(path, "ls-files").stdout.split()
     assert ".claude/settings.json" in tracked and ".claude/skills/explain-grill-me/SKILL.md" in tracked
+    assert ".claude/skills/ponytail/SKILL.md" in tracked
     assert ".explain/config.json" in tracked
     assert run("start", "tags")["ok"]
     assert run("init", "--commit")["committed"] is None  # nothing new the second time

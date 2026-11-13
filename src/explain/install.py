@@ -18,7 +18,7 @@ from explain.config import CONFIG_RELPATH
 from explain.errors import EXIT_USAGE, ExplainError
 from explain.gitops import GitRepo
 
-SKILLS = ("explain-grill-me", "explain-code", "explain-review")
+SKILLS = ("explain-grill-me", "explain-code", "explain-review", "ponytail")
 SKILLS_SRC = Path(__file__).resolve().parents[2] / "skills"  # the explain checkout (editable install)
 # Explain's planning skill used to be .claude/skills/grill-me, a name engineers' own skills also use. init removes
 # that old copy, but only when it is Explain's (it hands the plan to `explain plan save`), never someone's own.

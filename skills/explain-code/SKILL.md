@@ -66,6 +66,31 @@ Repeat until `explain next` says `done`:
    Explain adds the `Explain-Step` / `Explain-Resolves` trailers and refuses a
    new step while the window is full.
 
+## Ponytail: implementation discipline
+
+Follow the Ponytail skill (`.claude/skills/ponytail/SKILL.md`) for **how** you
+implement each step. The plan step is your task: implement everything its
+`intent`, `touches` and `acceptance` say. Ponytail decides the approach (reuse
+before new code, smallest diff, no extras), not the scope. Never skip or shrink
+what the plan says because Ponytail prefers less code.
+
+Check the active mode before you start:
+
+```
+explain config --json
+```
+
+Read `settings.ponytail`. If it is `"off"`, ignore Ponytail entirely for this
+session. Otherwise apply the mode (`lite`, `full`, or `ultra`) as described in
+the Ponytail skill.
+
+### Testing under Ponytail
+
+Write a test only when the step adds non-trivial logic: a branch, a loop, a
+parser, money or security handling, or a whole new module. Trivial wiring
+(adding a key to a dict, copying a file, a one-liner pass-through) needs no
+new test. Existing tests still must pass.
+
 ## Rules
 
 - A step's test files belong to that step's commit. Keep test files next to
