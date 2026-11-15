@@ -148,3 +148,38 @@ def test_quiz_questions_setting(repo):  # noqa: F811
     assert run("config", "--set", "quiz_questions=7")["settings"]["quiz_questions"] == 7
     assert run("config", "--set", "quiz_questions=2")["code"] == 2
     assert run("config", "--set", "quiz_questions=11")["code"] == 2
+
+
+@pytest.mark.parametrize("asked, missed, size", [(0, 0, "unknown"), (10, 0, "none"), (5, 1, "refresher"),
+                                                 (15, 3, "refresher"), (5, 2, "full"), (10, 3, "full"),
+                                                 (20, 4, "full")])
+def test_signoff_size_follows_first_try_misses(asked, missed, size):
+    from explain import quiz
+
+    assert quiz.signoff_size(asked, missed) == size
+
+
+def test_first_try_misses_count_only_the_first_round_of_approved_commits(repo):  # noqa: F811
+    c0 = code_step(repo, 0)["commit"]
+    for n, ok in enumerate([True, False, True, True, True], 1):
+        _answer(c0, n, ok, confidence="sure")
+    _answer(c0, 6, True, round_no=2, kind="retest-missed")  # a retest's answers are not first tries
+    run("quiz", c0, "--result", "pass", "--summary", "Cleared it.", "--feature", "tags")
+    run("verdict", c0, "approve", "--feature", "tags")
+    assert run("quiz-misses", "--feature", "tags")["size"] == "refresher"  # 1 of 5
+
+    c1 = code_step(repo, 1)["commit"]
+    _answer(c1, 1, False, why="guessed")  # the first attempt's first round counts...
+    run("quiz", c1, "--result", "fail", "--summary", "Stopped.", "--feature", "tags")
+    for n in (2, 3, 3):
+        _answer(c1, n, True)  # ...not the retake's
+    run("quiz", c1, "--result", "pass", "--summary", "Got it.", "--feature", "tags")
+    run("verdict", c1, "approve", "--feature", "tags")
+    c2 = code_step(repo, 2)["commit"]
+    _answer(c2, 1, False)  # not approved yet: not counted
+
+    result = run("quiz-misses", "--feature", "tags")
+    assert (result["quizzed"], result["asked"], result["missed"], result["size"]) == (2, 6, 2, "full")
+    assert [(m["commit"], m["statement"], m["answer"]) for m in result["misses"]] == [
+        (c0, "statement 2", "true"), (c1, "statement 1", "true")]
+    assert result["misses"][0]["confidence"] == "sure" and result["misses"][1]["why"] == "guessed"

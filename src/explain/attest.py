@@ -30,6 +30,9 @@ def _feature_commits(repo: GitRepo, feature: str) -> list[str]:
 def preconditions(repo: GitRepo, feature: str) -> list[str]:
     """What still blocks a recorded attestation. [] means ready."""
     problems = []
+    b = state.refs(repo, feature)["b"]
+    if gsa.stamped(repo, b):
+        problems.append(f"already attested in {b[:7]}")
     pending = state.pending(repo, feature)
     if pending:
         problems.append(f"{len(pending)} commit(s) still awaiting review")

@@ -6,10 +6,12 @@ import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import * as c from "./cli";
-import { Notes, GitFiles, openCompare, openFile, SCHEME } from "./diff";
+import { fileAt, Notes, GitFiles, openCompare, openFile, SCHEME } from "./diff";
 import { aboutEngineer, agent, bundled, check, checked, PROFILES, setup, you } from "./core";
 import { Explainer } from "./explainer";
-import { pickStatements, QuizBox, TrueFalse, trueFalseBlocks } from "./quizbox";
+import { hideQuizAnswers } from "./events";
+import { parseWhere, pickStatements, QuizBox, TrueFalse, trueFalseBlocks } from "./quizbox";
+import { Highlights } from "./selection";
 import { ChatPanel, filesColumn, SettingsPanel, View } from "./views";
 
 const POLL_MS = 3000;
@@ -35,10 +37,12 @@ let quizzing: { sha: string; since: string | null } | undefined; // Approve was 
 function setQuizzing(value: typeof quizzing): void {
   if (value?.sha !== quizzing?.sha || !value) {
     quizBox?.reset(); // a new quiz, or none: no box left at the code
+    batch = undefined; // and no round left half asked
   }
   quizzing = value;
   if (status?.feature) {
     context.workspaceState.update(`explain.quiz.${status.feature}`, value);
+    saveBatch();
   }
 }
 
@@ -59,7 +63,26 @@ let quizBox: QuizBox | undefined;
  * at a time, records each answer with `explain quiz --answer` itself, and sends the explainer all the results at the
  * end, so answering takes no model turn. */
 const doneBatches = new Set<string>();
-let batch: { sha: string; key: string; questions: TrueFalse[]; index: number; answers: string[]; results: boolean[]; lines: string[]; right: number } | undefined;
+type Batch = { sha: string; key: string; questions: TrueFalse[]; index: number; answers: string[]; results: boolean[]; lines: string[]; right: number };
+let batch: Batch | undefined;
+
+/** The round in progress and the finished ones, kept in workspaceState: after a reload the round resumes at the same
+ * question with the same picked statements, instead of being asked (and recorded) again from the start. */
+function saveBatch(): void {
+  if (status?.feature) {
+    context.workspaceState.update(`explain.quizBatch.${status.feature}`, batch);
+    context.workspaceState.update(`explain.quizDone.${status.feature}`, [...doneBatches].slice(-20));
+  }
+}
+
+function savedBatch(feature: string, key: string): Batch | undefined {
+  const saved = context.workspaceState.get<Batch>(`explain.quizBatch.${feature}`);
+  return saved?.key === key ? saved : undefined;
+}
+
+function roundDone(feature: string, key: string): boolean {
+  return doneBatches.has(key) || context.workspaceState.get<string[]>(`explain.quizDone.${feature}`, []).includes(key);
+}
 
 // The last lines of Explain's log and its errors, for "Report a problem".
 const recent: string[] = [];
@@ -169,6 +192,9 @@ async function refresh(): Promise<void> {
   }
   if (quizzing === undefined) {
     loadQuizzing(feature);
+    if (quizTarget()) {
+      void askAtTheCode(); // a reload in the middle of a round: ask its current question again, at the code and in the chat
+    }
   }
   if (selected && !status.history.some((row) => row.commit === selected)) {
     selected = undefined; // rejected away
@@ -250,9 +276,25 @@ function timeline(s: c.Status): Event[] {
     events.push({ kind: "steer", text: `Steer ${steer.id}: ${steer.note}` });
   }
   if (s.interview) {
-    events.push({ kind: "interview", text: `Signoff interview: ${s.interview.assessment}${s.interview.current ? "" : " (out of date)"}` });
+    events.push({ kind: "interview", text: `Signoff interview: ${s.interview.assessment}${s.interview.attested ? `, attested in ${s.interview.attested.slice(0, 7)}` : s.interview.current ? "" : " (out of date)"}` });
   }
   return events;
+}
+
+/** First-try misses for the signoff card, fetched once per position of B. */
+let misses: { key: string; value: c.QuizMisses | undefined } | undefined;
+async function quizMisses(): Promise<c.QuizMisses | undefined> {
+  const key = `${status!.feature}:${status!.refs.b}`;
+  if (misses?.key !== key) {
+    let value: c.QuizMisses | undefined;
+    try {
+      value = await c.cli<c.QuizMisses>(["quiz-misses", "--feature", status!.feature]);
+    } catch {
+      value = undefined; // an older core: the card shows no miss list
+    }
+    misses = { key, value };
+  }
+  return misses.value;
 }
 
 async function postReview(): Promise<void> {
@@ -269,6 +311,8 @@ async function postReview(): Promise<void> {
       progress: status.progress,
       coder: status.coder,
       interview: status.interview,
+      misses: status.done ? await quizMisses() : undefined,
+      steps: Object.fromEntries(status.history.map((r) => [r.commit, { step: r.step, subject: r.subject }])),
       busy: explainer.busy,
       running: explainer.running,
     });
@@ -413,9 +457,23 @@ async function liveRounds(sha: string): Promise<c.QuizRound[]> {
   }
 }
 
+/** A round's target while the signoff interview runs: no commit is under review then, so its answers are not
+ * recorded with `explain quiz`, and its questions are asked in the chat only. */
+const SIGNOFF = "signoff";
+
+/** What a quiz round would be about now: the commit being approved, the signoff interview once every commit is
+ * approved and it has no current record, or nothing. */
+function quizTarget(): string | undefined {
+  if (quizzing) {
+    return quizzing.sha;
+  }
+  return status?.done && !status.interview?.current ? SIGNOFF : undefined;
+}
+
 /** While a quiz runs, the explainer's newest ```truefalse question also opens at its lines, in a box there. */
 async function askAtTheCode(): Promise<void> {
-  if (!quizzing || !quizBox || explainer.busy) {
+  const sha = quizTarget();
+  if (!sha || !quizBox || explainer.busy) {
     return;
   }
   const last = [...explainer.messages].reverse().find((m) => m.role === "explainer");
@@ -423,20 +481,31 @@ async function askAtTheCode(): Promise<void> {
   if (!questions.length) {
     return;
   }
-  const sha = quizzing.sha;
   try {
-    const show = shown?.show.commit === sha ? shown.show : await c.cli<c.Show>(["show", sha, "--feature", status!.feature]);
+    const show = sha === SIGNOFF ? undefined
+      : shown?.show.commit === sha ? shown.show : await c.cli<c.Show>(["show", sha, "--feature", status!.feature]);
     const withAnswers = questions.filter((q) => q.answer === "true" || q.answer === "false" || (q.whenTrue && q.whenFalse));
-    if (questions.length > 1 && withAnswers.length === questions.length) {
-      // A whole round in one message: asked here, one question at a time.
+    if (withAnswers.length === questions.length) {
+      // A whole round in one message (even of one question): asked here, one question at a time.
       const key = `${sha}:${last!.text.length}:${questions[0].statement}`;
-      if (batch?.key !== key && !doneBatches.has(key)) {
-        pickStatements(questions); // true or false by chance, not by the model's habit
-        batch = { sha, key, questions, index: 0, answers: [], results: [], lines: [], right: 0 };
+      if (batch?.key !== key && !roundDone(status!.feature, key)) {
+        const resumed = savedBatch(status!.feature, key); // a reload in the middle of this round
+        if (resumed) {
+          batch = resumed;
+        } else {
+          pickStatements(questions); // true or false by chance, not by the model's habit
+          batch = { sha, key, questions, index: 0, answers: [], results: [], lines: [], right: 0 };
+          saveBatch();
+        }
         postChat();
-        await quizBox.ask(show, questions[0], 1, questions.length, []);
+        if (show) {
+          await quizBox.ask(show, batch.questions[batch.index], batch.index + 1, batch.questions.length, batch.results);
+        }
       }
       return;
+    }
+    if (!show) {
+      return; // the signoff interview's open questions are answered in the chat
     }
     const rounds = await liveRounds(sha);
     const round = rounds[rounds.length - 1];
@@ -451,14 +520,49 @@ async function askAtTheCode(): Promise<void> {
   }
 }
 
+/** True while the extension is asking a round itself (the round's questions are in the explainer's last message). */
+function roundRunning(): boolean {
+  return !!batch && batch.sha === quizTarget();
+}
+
+/** The quiz question open right now, for "Explain this" (which must not answer it), or undefined. */
+function openQuizQuestion(): string | undefined {
+  if (roundRunning()) {
+    return `True or false: ${batch!.questions[batch!.index].statement}`;
+  }
+  if (!quizzing) {
+    return undefined;
+  }
+  // A retest of the misses (multiple choice), asked by the explainer in the chat: its last message holds it.
+  const last = [...explainer.messages].reverse().find((m) => m.role === "explainer");
+  return last ? last.text.slice(-1500) : "An approval quiz question is open in the chat.";
+}
+
+/** An answer as the quiz card and the box send it: True or False first, or "I don't know." */
+function isQuizAnswer(text: string): boolean {
+  const first = text.split("\n")[0].trim();
+  return /^(true|false)$/i.test(first) || /^I don't know\.?$/i.test(first);
+}
+
+/** While a round runs, anything else sent to the explainer would be recorded as an answer, or end the round's cards
+ * in the chat. It is held: the text goes back into the chat's box, to send once the round is answered. */
+function holdDuringRound(text?: string): void {
+  if (text) {
+    chatView.tell({ type: "held", text });
+  }
+  vscode.window.showInformationMessage("A quiz round is running. Answer the question (True, False or I don't know) " +
+    "first; your message is kept in the chat box. Or cancel the quiz in the Review panel.");
+}
+
 /** An answer from the chat card or the box. During a batched round it is recorded here and the next question asked;
  * after the last one the explainer gets every result in one message. Otherwise it goes to the explainer as before. */
 async function answerOrSend(text: string): Promise<void> {
-  if (!batch || !quizzing || batch.sha !== quizzing.sha) {
+  if (!batch || batch.sha !== quizTarget()) {
     batch = undefined;
     explainer.send(text);
     return;
   }
+  const signoff = batch.sha === SIGNOFF;
   const q = batch.questions[batch.index];
   const first = text.split("\n")[0].trim();
   const given = /^true\b/i.test(first) ? "true" : /^false\b/i.test(first) ? "false" : "dont-know";
@@ -466,7 +570,7 @@ async function answerOrSend(text: string): Promise<void> {
   const why = /^Why:\s*(.+)$/im.exec(text)?.[1].trim() ?? "";
   const correct = given === q.answer;
   try {
-    await c.cli(["quiz", batch.sha, "--feature", status!.feature, "--answer", given, "--round", String(q.round),
+    if (!signoff) await c.cli(["quiz", batch.sha, "--feature", status!.feature, "--answer", given, "--round", String(q.round),
       "--kind", q.kind, "--scope", q.scope || "commit", "--statement", q.statement, "--correct", String(correct),
       "--where", q.where, "--explanation", q.explanation, ...(confidence ? ["--confidence", confidence] : []),
       ...(why ? ["--why", why] : [])]);
@@ -480,19 +584,25 @@ async function answerOrSend(text: string): Promise<void> {
   batch.lines.push(`Q${batch.index + 1} [${q.scope}] ${q.where}: "${q.statement}": answered ${shownAnswer}` +
     `${confidence ? ` (${confidence})` : ""}, ${correct ? "right" : "wrong"}${why ? `. Why: ${why}` : ""}`);
   batch.index += 1;
+  saveBatch();
   if (batch.index < batch.questions.length) {
     postChat();
-    const sha = batch.sha;
-    const show = shown?.show.commit === sha ? shown.show : await c.cli<c.Show>(["show", sha, "--feature", status!.feature]);
-    await quizBox?.ask(show, batch.questions[batch.index], batch.index + 1, batch.questions.length, batch.results);
+    if (!signoff) {
+      const sha = batch.sha;
+      const show = shown?.show.commit === sha ? shown.show : await c.cli<c.Show>(["show", sha, "--feature", status!.feature]);
+      await quizBox?.ask(show, batch.questions[batch.index], batch.index + 1, batch.questions.length, batch.results);
+    }
     return;
   }
   const done = batch;
   doneBatches.add(done.key); // the explainer's message still holds the round until it replies: do not ask it again
   batch = undefined;
+  saveBatch();
   quizBox?.clear();
-  explainer.send(`My answers, ${done.right} of ${done.questions.length} right (already recorded with explain quiz; ` +
-    `do not record them again):\n${done.lines.join("\n")}`, { label: "Scoring your answers…" });
+  const recorded = signoff ? "the signoff interview's, not recorded with explain quiz"
+    : "already recorded with explain quiz; do not record them again";
+  explainer.send(`My answers, ${done.right} of ${done.questions.length} right (${recorded}):\n${done.lines.join("\n")}`,
+    { label: "Scoring your answers…" });
 }
 
 /** While a quiz runs: a new pass records the approval; a new fail ends the quiz and leaves the commit up. */
@@ -533,7 +643,7 @@ async function postChat(): Promise<void> {
     quizBatch: batch ? { index: batch.index, answers: batch.answers, results: batch.results,
       statements: batch.questions.map((q) => q.statement) } : undefined,
     running: explainer.running,
-    draft: explainer.draft ? await render(explainer.draft) : "",
+    draft: explainer.draft ? await render(hideQuizAnswers(explainer.draft)) : "", // no quiz answers while streaming
     // the read gate, for the chat's "Check your understanding" cards
     reading: shown ? { read: readFiles(shown.show.commit).size, total: shown.show.files.length } : undefined,
   });
@@ -541,7 +651,7 @@ async function postChat(): Promise<void> {
 
 /** The reply as it is being written: only the live bubble is redrawn. */
 async function postDraft(): Promise<void> {
-  chatView.tell({ type: "draft", html: explainer.draft ? await render(explainer.draft) : "" });
+  chatView.tell({ type: "draft", html: explainer.draft ? await render(hideQuizAnswers(explainer.draft)) : "" });
 }
 
 /** Keep the explainer going without the engineer having to ask: explain new commits in the background, walk the
@@ -741,7 +851,7 @@ function allowRule(tool: string | null, command: string | null): string | null {
 
 /** A new feature may reuse an old name: drop what the panel remembered about the old one. */
 async function forget(feature: string): Promise<void> {
-  for (const key of ["session", "chat", "session.plan", "chat.plan", "walked", "read"]) {
+  for (const key of ["session", "chat", "session.plan", "chat.plan", "walked", "read", "quiz", "quizBatch", "quizDone"]) {
     await context.workspaceState.update(`explain.${key}.${feature}`, undefined);
   }
 }
@@ -924,6 +1034,10 @@ async function onMessage(message: any): Promise<void> {
         return;
       }
       case "ask": {
+        if (roundRunning()) {
+          holdDuringRound();
+          return;
+        }
         const feature = await requireFeature();
         await startExplainer(feature);
         chatView.reveal();
@@ -939,6 +1053,14 @@ async function onMessage(message: any): Promise<void> {
         await attest();
         break;
       case "send": {
+        if (message.text === "Ready to sign off." && batch?.sha === SIGNOFF) {
+          doneBatches.add(batch.key); // Restart interview: drop the round in progress, and do not ask it again
+          batch = undefined;
+          saveBatch();
+        } else if (roundRunning() && !isQuizAnswer(message.text)) {
+          holdDuringRound(message.text);
+          break;
+        }
         const feature = await requireFeature();
         await startExplainer(feature); // no-op when the right agent is already running
         await answerOrSend(message.text);
@@ -983,6 +1105,18 @@ async function onMessage(message: any): Promise<void> {
       case "recheck":
         await check();
         break;
+      case "openQuizLine": {
+        // The signoff card's missed question: the file as it was at that commit, at the question's lines.
+        const where = parseWhere(String(message.where ?? ""));
+        if (where && message.commit) {
+          await vscode.window.showTextDocument(fileAt(message.commit, where.file), {
+            viewColumn: await filesColumn(),
+            preview: true,
+            selection: new vscode.Range(where.start - 1, 0, where.end - 1, 0),
+          });
+        }
+        break;
+      }
       case "openLine":
         if (shown) {
           await openFile(shown.show, message.path, notes, message.line);
@@ -1157,28 +1291,22 @@ export function activate(ctx: vscode.ExtensionContext): void {
     }),
   );
   command("attest", attest);
-  command("askAboutSelection", async () => {
-    // Right-click in a commit's diff: ask the explainer about the selected lines.
-    const editor = vscode.window.activeTextEditor;
-    if (!editor || editor.document.uri.scheme !== SCHEME) {
-      throw new Error("Select some code in a commit's diff first.");
-    }
-    const uri = editor.document.uri;
-    const sel = editor.selection;
-    const code = editor.document.getText(sel.isEmpty ? editor.document.lineAt(sel.active.line).range : sel);
-    const question = await vscode.window.showInputBox({
-      prompt: `Ask the explainer about ${uri.path.slice(1)}:${sel.start.line + 1}${sel.end.line > sel.start.line ? `-${sel.end.line + 1}` : ""}`,
-      placeHolder: "What does this do, and why here?",
-      ignoreFocusOut: true,
-    });
-    if (!question?.trim()) {
-      return;
-    }
-    await startExplainer(await requireFeature());
-    chatView.reveal();
-    const where = `${uri.path.slice(1)}:${sel.start.line + 1}${sel.end.line > sel.start.line ? `-${sel.end.line + 1}` : ""}`;
-    explainer.send(`About ${where} in commit ${uri.query.slice(0, 7)}: ${question.trim()}\n\n\`\`\`\n${code}\n\`\`\``);
-  });
+  // Highlight code in any file: the answer comes in a box at those lines (selection.ts), apart from the chat.
+  const highlights = new Highlights({
+    cwd: (uri) => {
+      try {
+        return c.root();
+      } catch {
+        return uri.scheme === "file" ? path.dirname(uri.fsPath) : process.cwd(); // no folder open
+      }
+    },
+    about: aboutEngineer,
+    quiz: openQuizQuestion,
+  }, channel);
+  ctx.subscriptions.push(highlights);
+  command("explainSelection", () => highlights.explain(false));
+  command("askAboutSelection", () => highlights.explain(true));
+  command("selectionReply", (reply: vscode.CommentReply) => highlights.reply(reply));
   command("replyNote", async (reply: vscode.CommentReply) => notes.reply(reply));
 
   ctx.subscriptions.push(
@@ -1402,11 +1530,11 @@ async function offerSkillUpdate(): Promise<void> {
     return;
   }
   const pick = await vscode.window.showInformationMessage(
-    `Explain: this repository has older copies of ${stale.join(", ")}. Update them to this extension's version?`,
-    { detail: "Copies the new skills into .claude/skills/ and commits them. Nothing is pushed." },
-    "Update and commit",
+    `Explain: this repository's ${stale.join(", ")} differ from the ones in this extension (${context.extension.packageJSON.version}). Replace them with this extension's?`,
+    { detail: "Copies this extension's skills into .claude/skills/ and commits them. If the repository's copies are newer (another teammate's build, or the Explain repository itself), don't: this would replace them with older ones. Nothing is pushed." },
+    "Replace and commit",
   );
-  if (pick === "Update and commit") {
+  if (pick === "Replace and commit") {
     try {
       await c.cli(["init", "--commit"]);
       vscode.window.setStatusBarMessage("Explain: skills updated", 4000);

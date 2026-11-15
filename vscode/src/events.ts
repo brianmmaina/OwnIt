@@ -105,3 +105,11 @@ export function describeProgress(progress: Progress, writing: boolean, fallback:
   }
   return fallback;
 }
+
+/** The explainer's reply as it streams in, with every ```truefalse block (finished or still being written) replaced by
+ * a placeholder. A block holds both versions of a statement, labelled True: and False:, and the chat only turns it
+ * into a question card once the message is complete: shown raw while streaming, it would give the answers away. */
+export function hideQuizAnswers(text: string): string {
+  let count = 0;
+  return text.replace(/```truefalse[^\n]*(?:\n[\s\S]*?(?:\n```|$)|$)/g, () => `*Writing question ${++count}…*`);
+}

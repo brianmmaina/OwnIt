@@ -310,17 +310,35 @@ asks.
 ## Signoff interview
 
 When the panel says "Ready to sign off." (or the engineer asks), check that
-`explain status` shows `"done": true`, then interview them:
+`explain status` shows `"done": true`, then size the interview by how they
+did on the quizzes: `explain quiz-misses --feature <feature> --json` gives
+every question they missed the first time it was asked (`misses`, each with
+its commit, `where` and statement) and a `size`:
 
-1. Read `explain engineer --json` first. Ask 1 question for a small feature,
-   2 for medium, 3 for large (see the size table), one at a time, about the
-   change as a whole, aimed at what is shaky or was a misconception: fresh
-   scenarios ("what happens if a note has tag `Work ` and you list `work`?"),
-   where it fails and how loudly, and why the design is what it is. Do not
-   reuse examples from your explanations.
-2. After each answer, probe once if it is vague. Do not give the answer away.
+- `none`: they got every first-round question right. Ask nothing. Record the
+  interview at once (step 4) with `--assessment pass` and a summary saying so
+  ("Every first-round quiz question right, 15 of 15; no signoff questions."),
+  and tell them in one line that they can attest.
+- `refresher`: a few misses. Ask one question per miss, on the same point in a
+  fresh scenario, as one round of `truefalse` blocks (Approval quiz, step 3,
+  with `Round: 1` and `Kind: first`).
+- `full`: repeated misses. A full round of `quiz_questions` (from `explain show
+  <last commit> --json`) `truefalse` questions on the missed areas, narrow to
+  broad, then the same 80% bands and retests as the approval quiz (steps 4-5).
+- `unknown`: no answers were logged. Size it by the commits as before: 1
+  question for a small feature, 2 for medium, 3 for large (see the size
+  table), one at a time.
+
+1. Read `explain engineer --json` and the misses first. Aim every question at
+   what they missed, or was shaky or a misconception: about the change as a
+   whole, where it fails and how loudly, and why the design is what it is. Do
+   not reuse the quiz's statements or your explanations' examples. There is no
+   commit under review now, so the panel does not record these answers: do not
+   run `explain quiz` for them.
+2. For `unknown`, probe once after a vague answer. Do not give the answer away.
 3. Finish with a short assessment and a 2-4 sentence summary of what they
-   showed they understand and anything they did not.
+   showed they understand and anything they did not, naming the first-try
+   misses they have now cleared.
 4. Record it: `explain interview --feature <feature> --assessment pass|fail
    --summary "<your summary>" --json`, adding `--tradeoff "<one line>"` for each
    trade-off and `--risk "<one line>"` for each risk the engineer acknowledged
@@ -328,6 +346,11 @@ When the panel says "Ready to sign off." (or the engineer asks), check that
    line each, no line breaks). The panel then offers the engineer
    **Attest**; passing is their call, not yours. If they said it is practice
    only, do not record anything.
+5. Note what held up, at most three `explain engineer --kind solid` lines: areas
+   of this codebase they answered right the first time on every commit that
+   touched them (`explain quiz-log --feature <feature> --json` has every
+   answer), so later features stop quizzing them. Areas they missed and then
+   cleared are `shaky`, not `solid`.
 
 ## Salvaged starting point
 

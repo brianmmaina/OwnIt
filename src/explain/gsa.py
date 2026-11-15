@@ -13,6 +13,7 @@ explicitly (§2.2).
 """
 
 import hashlib
+import re
 
 from explain.errors import EXIT_USAGE, ExplainError, utc_now
 from explain.gitops import GitRepo
@@ -84,6 +85,16 @@ def message(
     trailers += [(key, single_line(key, value)) for key, value in extra.items()]
     body = "\n".join(f"{k}: {v}" for k, v in trailers)
     return f"[SIGNOFF {reviewed[:7]}]: human comprehension and risk attestation\n\n{summary_paragraph(summary)}\n\n{body}"
+
+
+def stamped(repo: GitRepo, sha: str) -> str | None:
+    """The reviewed commit when `sha` is Explain's stamp commit (a [SIGNOFF] subject, one parent, the parent's
+    tree), else None."""
+    parents, tree, subject = repo.out("log", "-1", "--format=%P%x00%T%x00%s", sha).strip().split("\0", 2)
+    parents = parents.split()
+    if len(parents) != 1 or not re.match(r"\[SIGNOFF [0-9a-f]{7,40}\]:", subject):
+        return None
+    return parents[0] if repo.out("rev-parse", f"{parents[0]}^{{tree}}").strip() == tree else None
 
 
 def payload(full_message: str) -> str:

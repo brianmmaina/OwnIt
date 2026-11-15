@@ -3,6 +3,9 @@
 PreToolUse reads the hook's JSON on stdin and answers with a decision, or nothing to allow:
 
 - An agent never records a verdict or an attestation: those are the engineer's.
+- The coder never runs the explainer's commands (quiz, explanation, interview,
+  engineer) and never edits the feature's shared dir outside its worktree: it
+  runs without permission prompts, and those records are what the review rests on.
 - In A's worktree (the coder), when scoping.md changed since the coder last
   read it, deny this one call and put the change in the reason. Context added
   by a hook only reaches the model after the call runs, so denying is what
@@ -28,6 +31,8 @@ from explain.gitops import GitRepo
 
 HUMAN_ONLY = re.compile(r"\bexplain\s+(verdict|attest|discard|allow|seed|profile\s+--set)\b")
 READS_SCOPING = re.compile(r"\bexplain\s+next\b")
+EXPLAINER_ONLY = re.compile(r"\bexplain\s+(quiz|explanation|interview|engineer)\b")
+FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 # An explain command wrapped so that it no longer starts with `explain ...`: the allow rules of the planner and the
 # explainer (`Bash(explain spec:*)`, ...) only match a command that starts with it, so these are refused anyway.
 WRAPPED_EXPLAIN = re.compile(r"(^\s*cd\s[^\n]*?(&&|;)\s*explain\s)|(\|\s*explain\s)|(\b(python[0-9.]*|py)(\s+-\d+)?\s+-m\s+explain\b)")
@@ -135,6 +140,37 @@ def _command_line(command: str) -> str:
     return command.split("\n", 1)[0]
 
 
+def _inside(path: str, root: str) -> bool:
+    root = os.path.realpath(root)
+    try:
+        return os.path.commonpath([path, root]) == root
+    except ValueError:  # another drive (Windows)
+        return False
+
+
+def _coder_refused(payload: dict, command: str) -> str | None:
+    """Why this call is refused to the coder, or None. Only the coder's worktree is checked: the explainer, which
+    runs these commands, works in the main checkout."""
+    tool = payload.get("tool_name")
+    if not (EXPLAINER_ONLY.search(command) or tool in FILE_TOOLS):
+        return None  # most calls: no git call needed
+    cwd = payload.get("cwd") or os.getcwd()
+    shared = _coder_shared(cwd)
+    if shared is None:
+        return None
+    if EXPLAINER_ONLY.search(command):
+        return ("Quizzes, explanations, the interview and the engineer notes are the explainer's to record, not "
+                "yours. Carry on with `explain next`.")
+    target = (payload.get("tool_input") or {}).get("file_path") or (payload.get("tool_input") or {}).get("notebook_path")
+    if not target:
+        return None
+    target = os.path.realpath(os.path.join(cwd, target))
+    if _inside(target, shared) and not _inside(target, os.path.join(shared, state.WORKTREE_DIR)):
+        return ("That file is Explain's record of the review, outside your worktree. Edit only files in your "
+                "worktree; `explain next` tells you what to do.")
+    return None
+
+
 def decide(payload: dict) -> dict | None:
     if payload.get("hook_event_name", "PreToolUse") != "PreToolUse":
         return None
@@ -144,6 +180,9 @@ def decide(payload: dict) -> dict | None:
         if HUMAN_ONLY.search(command):
             return _deny("Only the engineer approves the plan, records verdicts, attests, discards features, picks "
                          "the profile and changes what the coder may run. Ask them to do it themselves.")
+        refused = _coder_refused(payload, command)
+        if refused:
+            return _deny(refused)
         if payload.get("permission_mode") == "dontAsk" and WRAPPED_EXPLAIN.search(command):
             # The planner and the explainer run in dontAsk mode (the coder does not): say how to fix the call,
             # instead of Claude Code's bare "permission denied" that makes them ask the engineer for permissions.

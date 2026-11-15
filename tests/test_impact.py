@@ -85,6 +85,7 @@ def test_attest_uses_the_recorded_interview(repo):  # noqa: F811
     recorded = run("interview", "--assessment", "pass", "--summary", "Knew the normalization.", "--feature", "tags")
     assert recorded["b"] == c0
     assert run("status", "--feature", "tags")["interview"]["current"] is True
+    assert run("status", "--feature", "tags")["interview"]["attested"] is None
 
     c1 = code_step(repo, 1)["commit"]
     run("verdict", c1, "approve", "--feature", "tags")  # B moved: the interview is stale
@@ -97,6 +98,13 @@ def test_attest_uses_the_recorded_interview(repo):  # noqa: F811
     assert "Knew the normalization and the flag." in note
     shared = Path(state.shared_dir(GitRepo(str(repo)), "tags"))
     assert (shared / state.INTERVIEW_FILE).exists()
+
+    # The stamp moved B but changed no code: the interview is attested, not out of date, and a second stamp is refused.
+    after = run("status", "--feature", "tags")["interview"]
+    assert after["current"] is True and after["attested"] == stamp
+    again = run("attest", "--no-transcript-ok", "--interview", "passed", "--feature", "tags")
+    assert again["code"] == 3 and "already attested" in again["error"]
+    assert git(repo, "rev-parse", "refs/heads/explain/tags").stdout.strip() == stamp
 
 
 def test_progress_says_what_the_coder_is_on(repo):  # noqa: F811

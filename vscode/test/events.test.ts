@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeProgress, newProgress, parseEvent, trackProgress } from "../src/events";
+import { describeProgress, hideQuizAnswers, newProgress, parseEvent, trackProgress } from "../src/events";
 
 test("init carries the session id", () => {
   assert.deepEqual(parseEvent({ type: "system", subtype: "init", session_id: "s1" }), { messages: [], session: "s1" });
@@ -55,4 +55,14 @@ test("the status line follows what the turn is doing", () => {
   use("Bash", { command: "git log --oneline -5" });
   assert.equal(describeProgress(p, false, "x"), "Running git log --oneline…");
   assert.equal(describeProgress(p, true, "x"), "Writing…");
+});
+
+test("quiz answers are hidden while the reply streams in", () => {
+  const block = "```truefalse\nScope: function\nTrue: load() fills tags with [].\nFalse: load() leaves tags None.\n```";
+  const done = hideQuizAnswers(`Five questions.\n\n${block}\n\n${block}\n\nAfter.`);
+  assert.equal(done, "Five questions.\n\n*Writing question 1…*\n\n*Writing question 2…*\n\nAfter.");
+  const open = hideQuizAnswers("Two questions.\n\n```truefalse\nScope: file\nTrue: half writt");
+  assert.equal(open, "Two questions.\n\n*Writing question 1…*");
+  assert.ok(!hideQuizAnswers(`${block}\n\`\`\`truefalse\nTrue: x`).includes("True:"));
+  assert.equal(hideQuizAnswers("```python\nprint(1)\n```"), "```python\nprint(1)\n```");
 });

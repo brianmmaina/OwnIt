@@ -354,3 +354,17 @@ unexplained and the agent is idle, sends it "New commits to explain."; when `don
   misconception. What the quizzes show is kept per repository (`explain engineer`). Plain tone: no praise, wrong is
   named plainly. For alpha: a setup checklist on first run (Python, git, Claude Code and its sign-in, each with a
   button), Report a Problem, the chat column locked in place, and the tester guide in `vscode/README.md`.
+- **Quiz fixes and Explain this** (Brian, after Davide's quiz redesign, #14). The round's answers stay hidden while
+  the explainer writes it; during a round only True, False or "I don't know" answer it (other chat text is handed
+  back); a round survives a reload at the same question with the same picks; the hook keeps the coder off the
+  explainer's records (`explain quiz`, `explanation`, `interview`, `engineer`) and off the shared dir outside its
+  worktree. **Explain This** / **Ask About This…** (right-click, any file, #12): the answer comes in a box at the
+  highlighted lines, from its own short read-only session (`vscode/src/selection.ts`), with follow-ups as replies.
+  It needs no feature, and during a quiz it is told the open question and never answers it.
+- **Signoff sized by first-try misses** (Brian, #15). `explain quiz-misses` lists the questions missed the first time
+  on each approved commit (the first round of its first attempt) and sizes the signoff interview: `none` (no
+  questions; the interview is recorded as a pass at once), `refresher` (at most 3 misses and 20% of the questions:
+  one question each), `full` (a full true/false round on the missed areas with the usual 80% and retests), or
+  `unknown` (no logged answers: sized by the commits as before). Signoff rounds are asked in the chat and not
+  recorded per answer. The signoff card lists every first-try miss by commit, each linked to its lines; areas right
+  every time become `solid` engineer notes.

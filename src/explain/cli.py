@@ -98,6 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
     quiz_parser.add_argument("--confidence", choices=quiz.CONFIDENCE)
     quiz_parser.add_argument("--why", default="")
     command("quiz-log").add_argument("--out", help="also copy the page to this file")
+    command("quiz-misses")  # first-try misses across the approved commits: sizes the signoff interview
     engineer_parser = command("engineer")  # no --kind: print what is known
     engineer_parser.add_argument("--kind", help="add a note: solid, shaky or misconception")
     engineer_parser.add_argument("--text", help="the note, one line")
@@ -343,6 +344,15 @@ def _quiz_log(args):
             "text": text}, text
 
 
+def _quiz_misses(args):
+    repo = _repo()
+    result = quiz.first_try(repo, state.feature_from(repo, args.feature))
+    lines = [f"first try: {result['missed']} of {result['asked']} missed over {result['quizzed']} commits; "
+             f"signoff: {result['size']}"]
+    lines += [f"  {m['commit'][:7]} [{m['scope']}] {m['where']}: {m['statement']}" for m in result["misses"]]
+    return result, "\n".join(lines)
+
+
 def _engineer(args):
     repo = _repo()
     if args.kind:
@@ -431,7 +441,7 @@ def _hook() -> int:
 
 HANDLERS = {"config": _config, "features": _features, "profile": _profile, "spec": _spec, "init": _init, "attest": _attest,
             "seed": _seed, "start": _start, "status": _status, "show": _show, "plan": _plan, "next": _next,
-            "commit": _commit, "explanation": _explanation, "quiz": _quiz, "quiz-log": _quiz_log, "test": _test, "interview": _interview,
+            "commit": _commit, "explanation": _explanation, "quiz": _quiz, "quiz-log": _quiz_log, "quiz-misses": _quiz_misses, "test": _test, "interview": _interview,
             "engineer": _engineer, "verdict": _verdict, "steer": _steer, "discard": _discard, "allow": _allow}
 
 

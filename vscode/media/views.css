@@ -263,3 +263,10 @@ body[data-view="settings"] { padding: 0 24px 24px; }
 .pill-dot.right { background: var(--vscode-testing-iconPassed, #3fb950); border-color: transparent; }
 .pill-dot.wrong { background: var(--vscode-testing-iconFailed, #f85149); border-color: transparent; }
 .pill-dot.current { border: 2px solid var(--vscode-focusBorder, #3794ff); }
+
+/* Signoff: the quiz questions missed the first time, by commit. */
+.misses { margin: 10px 0; }
+.misses .heading { font-weight: 600; margin-bottom: 2px; }
+.misses ul { margin: 4px 0 8px; padding-left: 18px; }
+.misses li { margin: 4px 0; }
+.miss-commit { margin-top: 6px; }

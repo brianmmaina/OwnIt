@@ -129,6 +129,51 @@ def answer(repo: GitRepo, feature: str, sha: str, round_no: int, kind: str, scop
             "passing": passed(right, len(current["questions"])), "question": question}
 
 
+# The signoff interview is sized by first-try misses (issue 15): none, a few (a refresher, one question per miss),
+# or more (a full quiz on what was missed).
+REFRESHER_SHARE = 20  # at most this percent of first-round questions missed...
+REFRESHER_MAX = 3  # ...and at most this many
+
+
+def signoff_size(asked: int, missed: int) -> str:
+    """"none" (no signoff questions), "refresher", "full", or "unknown" when no answers were logged (quizzes recorded
+    before rounds existed, or require_quiz off): the interview then falls back to sizing by the commits."""
+    if asked == 0:
+        return "unknown"
+    if missed == 0:
+        return "none"
+    if missed <= REFRESHER_MAX and missed * 100 <= asked * REFRESHER_SHARE:
+        return "refresher"
+    return "full"
+
+
+def first_try(repo: GitRepo, feature: str) -> dict:
+    """How the engineer did the first time they were quizzed on each approved commit (base..B, oldest first): the
+    first round of the first attempt, before any teaching or retest. For the signoff interview and its panel.
+
+        {"quizzed": 3, "asked": 15, "missed": 2, "size": "refresher",
+         "misses": [{"commit", "scope", "where", "statement", "answer", "confidence", "why"}, ...]}
+    """
+    refs = state.refs(repo, feature)
+    base = state.target(repo, feature)[1]
+    quizzed = asked = 0
+    misses = []
+    for sha in repo.out("rev-list", "--reverse", f"{base}..{refs['b']}").split():
+        data = lock.read_json(_path(repo, feature, sha))
+        if not isinstance(data, dict):
+            continue
+        attempts = [*data.get("earlier", []), _without_earlier(data)]
+        first = next((a["rounds"][0] for a in attempts if a.get("rounds")), None)
+        if first is None or not first.get("questions"):
+            continue
+        quizzed += 1
+        asked += len(first["questions"])
+        misses += [{"commit": sha, **{k: q.get(k) for k in ("scope", "where", "statement", "answer", "confidence", "why")}}
+                   for q in first["questions"] if not q.get("correct")]
+    return {"quizzed": quizzed, "asked": asked, "missed": len(misses), "size": signoff_size(asked, len(misses)),
+            "misses": misses}
+
+
 def rounds(repo: GitRepo, feature: str, sha: str) -> list:
     """The rounds of the commit's latest attempt, finished or still running ([] when none)."""
     data = lock.read_json(_path(repo, feature, sha))

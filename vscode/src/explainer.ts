@@ -15,6 +15,8 @@ export const ALLOWED = [
   "Bash(explain explanation:*)",
   "Bash(explain interview:*)",
   "Bash(explain quiz:*)",
+  "Bash(explain quiz-misses:*)",
+  "Bash(explain quiz-log:*)",
   "Bash(explain test:*)",
   "Bash(explain engineer:*)",
   "Bash(git show:*)",

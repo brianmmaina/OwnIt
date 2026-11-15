@@ -37,6 +37,11 @@ export type QuizQuestion = {
   t: string;
 };
 export type QuizRound = { kind: "first" | "retest-missed" | "retest-commit"; t: string; score: string; questions: QuizQuestion[] };
+/** `explain quiz-misses`: first-try misses over the approved commits, and how big the signoff interview is. */
+export type QuizMisses = {
+  quizzed: number; asked: number; missed: number; size: "none" | "refresher" | "full" | "unknown";
+  misses: { commit: string; scope: string; where: string; statement: string; answer: string; confidence: string | null; why: string }[];
+};
 export type Quiz = { result: "pass" | "fail"; t: string; asked: number; missed: number; summary: string; rounds?: QuizRound[] };
 export type Entry = {
   id: string;
@@ -48,7 +53,7 @@ export type Entry = {
   note: string;
   resolved_by: string | null;
 };
-export type Interview = { assessment: "pass" | "fail"; b: string; t: string; summary: string; current: boolean };
+export type Interview = { assessment: "pass" | "fail"; b: string; t: string; summary: string; current: boolean; attested?: string | null };
 export type Status = {
   feature: string;
   target: string;

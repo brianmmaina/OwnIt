@@ -42,6 +42,10 @@ The first time, Explain checks what it needs and offers a button for each missin
    note, or **Reject** with a reason.
 4. When every commit is approved: the sign-off interview, then **Attest and open PR**.
 
+**Explain this.** Highlight code in any file, right-click, and pick **Explain This** (or **Ask About This…** to type
+a question). The answer appears in a box on those lines; reply in the box to ask a follow-up. It works without a
+feature running, and during a quiz it explains the code without giving the answer away.
+
 Use a fresh clone or a throwaway branch: setting Explain up commits `.explain/` and `.claude/` to the branch you
 are on.
 

@@ -679,7 +679,11 @@
   function drawSignoff(state) {
     const iv = state.interview;
     let body;
-    if (iv && iv.current) {
+    if (iv && iv.attested) {
+      body = `<p>Signed off: attested in <code>${esc(iv.attested.slice(0, 7))}</code> on B.</p>
+        <blockquote>${esc(iv.summary)}</blockquote>
+        <p class="muted">Nothing left to review here. Merge the PR, or discard the feature from the menu once it is merged.</p>`;
+    } else if (iv && iv.current) {
       body = `<p>The explainer's assessment: <b>${iv.assessment === "pass" ? "pass" : "not yet"}</b></p>
         <blockquote>${esc(iv.summary)}</blockquote>
         <p class="muted">Passing is your call. Attest records this summary, adds the stamp commit to B and opens the PR.</p>
@@ -691,11 +695,44 @@
         ${iv && !iv.current ? `<p class="muted">An earlier interview is out of date: commits were approved after it.</p>` : ""}`;
     }
     app.innerHTML = `<div class="head"><div class="title">All approved</div><div class="muted">Every plan step is on B.</div></div>${body}
+      ${missList(state.misses, state.steps || {})}
       <p class="muted small"><a href="#" class="try">Test the approved code</a>: a terminal on a separate copy of B, to run it before you attest. · <a href="#" class="timeline-link">Timeline</a></p>`;
     app.querySelector(".timeline-link")?.addEventListener("click", (e) => { e.preventDefault(); showTimeline = true; drawReview(state); });
     app.querySelector(".try")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "tryCode", sha: null }); });
     app.querySelector('[data-act="attest"]')?.addEventListener("click", () => post({ type: "attest" }));
     app.querySelector('[data-act="retake"]')?.addEventListener("click", () => post({ type: "send", text: "Ready to sign off." }));
+    app.querySelectorAll(".miss-where").forEach((a) => a.addEventListener("click", (e) => {
+      e.preventDefault();
+      post({ type: "openQuizLine", commit: a.dataset.commit, where: a.dataset.where });
+    }));
+  }
+
+  // At signoff: every quiz question missed the first time it was asked, by commit, and what that makes the interview.
+  const SIGNOFF_SIZE = {
+    none: "Every first-round question right: no signoff questions.",
+    refresher: "A few misses: the interview asks one refresher question on each.",
+    full: "Several misses: the interview is a full quiz on these areas.",
+  };
+  function missList(m, steps) {
+    if (!m || !m.quizzed) return "";
+    const head = `<div class="misses"><div class="heading">Quiz, first try</div>
+      <p class="muted small">${m.asked - m.missed} of ${m.asked} right the first time, over ${m.quizzed} commit${m.quizzed === 1 ? "" : "s"}.
+      ${esc(SIGNOFF_SIZE[m.size] || "")}</p>`;
+    if (!m.misses.length) return `${head}</div>`;
+    const byCommit = new Map();
+    m.misses.forEach((q) => byCommit.set(q.commit, [...(byCommit.get(q.commit) || []), q]));
+    const groups = [...byCommit].map(([commit, qs]) => {
+      const step = steps[commit];
+      const title = step ? `#${step.step} ${step.subject}` : short(commit);
+      const items = qs.map((q) => {
+        const said = q.answer === "true" ? "True" : q.answer === "false" ? "False" : q.answer === "dont-know" ? "I don't know" : q.answer;
+        return `<li><span class="tag">${esc(q.scope)}</span> ${esc(q.statement)}
+          <div class="muted small">You said ${esc(said)}${q.confidence ? ` (${esc(q.confidence)})` : ""}${q.where
+            ? ` · <a href="#" class="miss-where" data-commit="${esc(commit)}" data-where="${esc(q.where)}">${esc(q.where)}</a>` : ""}</div></li>`;
+      }).join("");
+      return `<div class="miss-commit"><div class="small"><b>${esc(title)}</b> <span class="muted">${short(commit)}</span></div><ul>${items}</ul></div>`;
+    }).join("");
+    return `${head}${groups}</div>`;
   }
 
   const REASONS = [["misread-plan", "misread the plan"], ["approach", "wrong approach"], ["bug", "bug"],
@@ -734,6 +771,11 @@
   function drawChat(state) {
     if (state.type === "jump") return jumpTo(state.sha);
     if (state.type === "draft") return drawDraft(state.html);
+    if (state.type === "held") {
+      // Sent while a quiz round runs: back into the box, unless something new was typed there since.
+      if (chat && !chat.area.value.trim()) chat.area.value = state.text;
+      return;
+    }
     if (!chat) {
       app.innerHTML = `<div class="chat"><div class="log"></div>
         <div class="status"><span class="muted activity"></span>
@@ -850,8 +892,10 @@
       const field = (name) => (new RegExp(`^\\s*${name}:\\s*(.*)$`, "im").exec(text) || [])[1] || "";
       const scope = field("Scope");
       const i = tfIndex++;
-      const batch = live && tfCount > 1 ? state.quizBatch : undefined;
-      const statement = (batch && batch.statements && batch.statements[i]) || field("Statement") || field("True");
+      const batch = live ? state.quizBatch : undefined;
+      // A True/False pair shows only the version the extension picked; without the pick (an earlier round, or after a
+      // reload) neither is shown, since the True one would give the answer away.
+      const statement = (batch && batch.statements && batch.statements[i]) || field("Statement");
       if (batch && i > batch.index) {
         const later = document.createElement("span"); // not asked yet
         later.hidden = true;
@@ -869,8 +913,8 @@
       const el = card("quiz-tf", `${label}${scope ? ` · ${scope}` : ""}`,
         `${progress}<div class="tf-explanation">${esc(field("Explanation"))}</div>
          ${field("Where") ? `<div class="tf-where small">Look at ${esc(field("Where"))}</div>` : ""}
-         <div class="tf-statement"><b>${esc(statement)}</b></div>`);
-      el.append(quiz(["True", "False"], live));
+         ${statement ? `<div class="tf-statement"><b>${esc(statement)}</b></div>` : ""}`);
+      el.append(quiz(["True", "False"], live && !!statement));
       return el;
     });
     block("trace", (text) => card("trace", "How it runs", `<ol>${lines(text).map((l) => `<li>${esc(l)}</li>`).join("")}</ol>`));

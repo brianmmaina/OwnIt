@@ -232,3 +232,30 @@ def test_a_plan_that_mentions_engineer_commands_can_be_saved(monkeypatch, capsys
     assert hook(monkeypatch, capsys, bash(chained, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"
     sneaky = "explain plan save --json <<'P'\nx\nP\nexplain verdict abc approve\nP"  # the heredoc ends at the first P
     assert hook(monkeypatch, capsys, bash(sneaky, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("command", ["explain quiz abc --result pass --summary ok --json",
+                                     "explain explanation abc --json", "explain engineer --kind solid --text x",
+                                     "explain interview --assessment pass --summary ok"])
+def test_the_coder_cannot_record_the_explainers_records(monkeypatch, capsys, started, command):
+    work = started / state.WORKTREE_DIR
+    decision = hook(monkeypatch, capsys, bash(command, work))["hookSpecificOutput"]
+    assert decision["permissionDecision"] == "deny"
+    assert "explainer's to record" in decision["permissionDecisionReason"]
+    # The explainer, in the main checkout, still can.
+    assert hook(monkeypatch, capsys, bash(command, started.parents[2])) is None
+
+
+def test_the_coder_edits_only_its_worktree(monkeypatch, capsys, started):
+    work = started / state.WORKTREE_DIR
+
+    def write(path):
+        return hook(monkeypatch, capsys, {"tool_name": "Write", "tool_input": {"file_path": str(path), "content": "x"},
+                                          "cwd": str(work)})
+
+    decision = write(started / "quiz" / "abc.json")["hookSpecificOutput"]
+    assert decision["permissionDecision"] == "deny"
+    assert "outside your worktree" in decision["permissionDecisionReason"]
+    assert write(work / "notes" / "model.py") is None
+    assert hook(monkeypatch, capsys, {"tool_name": "Edit", "tool_input": {"file_path": "../scoping.md"},
+                                      "cwd": str(work)})["hookSpecificOutput"]["permissionDecision"] == "deny"

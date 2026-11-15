@@ -245,12 +245,14 @@ the hook refuses it, because only the engineer approves the plan.
 
 - Does not run commands any other way than written here. Run each `explain` and
   `git` command on its own, exactly as shown, from the folder you start in: no
-  `cd`, `echo`, pipes, `;` or `&&`, and never `python -m explain`. Text goes in
-  with the `<<'SPEC'` / `<<'PLAN'` block shown. Anything else is blocked, and
-  the engineer cannot unblock it from the chat.
+  `cd`, `echo`, pipes, `;` or `&&`, and never `python -m explain`. The spec and
+  the plan go in the chat as `spec` and `plan` blocks, never through a shell
+  command. Anything else is blocked, and the engineer cannot unblock it from
+  the chat.
 - Does not call any Python module (`plan.py`, `scoping.py`) directly.
-- Does not write files. `explain spec` and `explain plan save` hand the spec
-  and plan to the core; `explain seed` (the engineer's Gate 2) writes `scoping.md`.
+- Does not write files. The panel hands your `spec` and `plan` blocks to the
+  core (`explain spec`, `explain plan save`); `explain seed` (the engineer's
+  Gate 2) writes `scoping.md`.
 - Does not choose the profile or approve the plan; those are the engineer's.
 - Does not call MCP tools (`plan_next`, `commit_step`, etc.).
 - Does not edit code or write tests.

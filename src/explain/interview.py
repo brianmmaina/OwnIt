@@ -13,7 +13,9 @@ engineer runs attest.
 
     <summary>
 
-An interview is about the code as it was: once B moves, it is stale.
+An interview is about the code as it was: once B moves, it is stale. The
+stamp commit that attesting adds on top of it does not count (it changes no
+code); the interview is then `attested`.
 """
 
 import os
@@ -51,7 +53,8 @@ def put(repo: GitRepo, feature: str, assessment: str, summary: str, tradeoffs: l
 
 
 def read(repo: GitRepo, feature: str) -> dict | None:
-    """The recorded interview with `current` (B has not moved since), or None."""
+    """The recorded interview with `current` (B has not moved since, apart from its stamp commit) and `attested`
+    (the stamp commit's sha once it is attested, else None), or None."""
     try:
         with open(_path(repo, feature), encoding="utf-8") as fh:
             text = fh.read()
@@ -63,6 +66,8 @@ def read(repo: GitRepo, feature: str) -> dict | None:
     if "assessment" not in fields or "b" not in fields:
         return None
     lists = [m for m in map(_LIST.match, head.splitlines()) if m]
+    b = state.refs(repo, feature)["b"]
+    attested = b if b != fields["b"] and gsa.stamped(repo, b) == fields["b"] else None
     return {"assessment": fields["assessment"], "b": fields["b"], "t": fields.get("t"), "summary": summary.strip(),
             "tradeoffs": [m[2] for m in lists if m[1] == "tradeoff"], "risks": [m[2] for m in lists if m[1] == "risk"],
-            "current": fields["b"] == state.refs(repo, feature)["b"]}
+            "current": fields["b"] == b or attested is not None, "attested": attested}

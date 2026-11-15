@@ -141,8 +141,18 @@
         "icon": "$(gear)"
       },
       {
+        "command": "explain.explainSelection",
+        "title": "Explain This",
+        "category": "Explain"
+      },
+      {
         "command": "explain.askAboutSelection",
-        "title": "Ask the Explainer",
+        "title": "Ask About This…",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.selectionReply",
+        "title": "Ask",
         "category": "Explain"
       },
       {
@@ -324,6 +334,11 @@
           "command": "explain.quizDontKnow",
           "group": "inline@3",
           "when": "commentController == explain-quiz && commentThread == explainQuiz"
+        },
+        {
+          "command": "explain.selectionReply",
+          "group": "inline",
+          "when": "commentController == explain-selection"
         }
       ],
       "commandPalette": [
@@ -345,14 +360,25 @@
         },
         {
           "command": "explain.askAboutSelection",
-          "when": "resourceScheme == explain-git"
+          "when": "editorIsOpen"
+        },
+        {
+          "command": "explain.explainSelection",
+          "when": "editorIsOpen"
+        },
+        {
+          "command": "explain.selectionReply",
+          "when": "false"
         }
       ],
       "editor/context": [
         {
+          "command": "explain.explainSelection",
+          "group": "explain@1"
+        },
+        {
           "command": "explain.askAboutSelection",
-          "when": "resourceScheme == explain-git",
-          "group": "navigation@1"
+          "group": "explain@2"
         }
       ]
     }
@@ -360,7 +386,7 @@
   "scripts": {
     "compile": "tsc --noEmit -p . && node scripts/copy-mermaid.js && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
     "package": "npm run compile && npm run bundle-core && vsce package --no-dependencies && node scripts/bundle-core.js --clean",
-    "test": "esbuild test/events.test.ts --bundle --platform=node --outfile=out/events.test.js && node --test out/events.test.js",
+    "test": "esbuild test/events.test.ts test/ask.test.ts --bundle --platform=node --outdir=out && node --test out/events.test.js out/ask.test.js",
     "bundle-core": "node scripts/bundle-core.js"
   },
   "devDependencies": {
