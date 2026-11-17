@@ -1444,7 +1444,7 @@ async function onSettings(message: any): Promise<void> {
       case "save": {
         await c.cli(["config", "--set", `integration_branch=${message.integration_branch ?? ""}`,
           "--set", `max_unverified=${message.max_unverified}`, "--set", `test_command=${message.test_command ?? ""}`,
-          "--set", `quiz_questions=${message.quiz_questions}`]);
+          "--set", `quiz_questions=${message.quiz_questions}`, "--set", `ponytail=${message.ponytail || "full"}`]);
         if (message.profile && message.profile !== message.currentProfile) {
           await c.cli(["profile", "--set", message.profile]);
         }

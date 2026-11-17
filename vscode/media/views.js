@@ -344,6 +344,13 @@
           <input type="number" class="quiz-questions" min="3" max="10" value="${s.quiz_questions ?? 5}"></label>
       </div>
       <div class="setting">
+        <label class="field"><span class="heading">Ponytail (smallest change)</span>
+          <span class="muted small">How strictly the coder keeps each change minimal: reuse existing code, then the
+            standard library, then the least new code. Lite is the loosest, ultra the strictest.</span>
+          <select class="ponytail">${["lite", "full", "ultra", "off"].map((m) =>
+            `<option value="${m}"${(s.ponytail || "full") === m ? " selected" : ""}>${m}${m === "full" ? " (default)" : ""}</option>`).join("")}</select></label>
+      </div>
+      <div class="setting">
         <label class="field"><span class="heading">Test command</span>
           <span class="muted small">What the explainer runs at each commit, in a scratch copy of it. Empty: guessed
             (npm, pnpm or yarn test, go test, cargo test, or pytest with the project's .venv).</span>
@@ -398,7 +405,7 @@
         return;
       }
       post({ type: "save", integration_branch: app.querySelector(".branch").value, max_unverified: ahead,
-        quiz_questions: questions,
+        quiz_questions: questions, ponytail: app.querySelector(".ponytail").value,
         test_command: app.querySelector(".test-command").value.trim(),
         profile: app.querySelector('input[name="profile"]:checked')?.value, currentProfile: profile.configured ? profile.id : null,
         coderModel: app.querySelector(".coder-model").value,

@@ -106,7 +106,7 @@ export type Show = {
 export type Profile = { configured: boolean; id: string; choices: { id: string; summary: string }[] };
 export type Config = {
   initialized: boolean;
-  settings: { integration_branch: string | null; max_unverified: number; test_command: string | null; quiz_questions?: number };
+  settings: { integration_branch: string | null; max_unverified: number; test_command: string | null; quiz_questions?: number; ponytail?: string };
   target: { name: string | null; source: string };
   branches: string[];
 };
