@@ -292,12 +292,18 @@
       return;
     }
 
+    const logo = (document.querySelector('link[href*="views.css"]') || {}).href?.replace(/views\.css.*$/, "icon.png");
     app.innerHTML = `${missingBanner}<div class="form">
+      ${logo ? `<div class="brand"><img src="${esc(logo)}" alt="" width="56" height="56"><div><b>OwnIt</b><div class="muted small">Ship code you understand.</div></div></div>` : ""}
+      <div class="actions"><button class="go-chat wide">💬 Chat with the explainer</button></div>
+      <p class="muted small">Ask about the code without starting anything. When you describe something to build, it offers to start a feature.</p>
+      <div class="heading">Build</div>
       <p>The coder implements a plan one commit at a time, at most a few commits ahead of you, and you review each one.</p>
-      <div class="actions"><button class="go-new">New feature</button><button class="secondary go-continue">Continue a feature</button></div>
+      <div class="actions"><button class="secondary go-new">New feature</button><button class="secondary go-continue">Continue a feature</button></div>
       <p class="muted small">${back ? back + " · " : ""}First time here? <a href="#" data-cmd="init">Set up this repository</a></p></div>`;
     app.querySelector(".go-new").addEventListener("click", () => { startStep = profile.configured ? "name" : "profile"; startFlow(state); });
     app.querySelector(".go-continue").addEventListener("click", () => { startStep = "continue"; startFlow(state); });
+    app.querySelector(".go-chat").addEventListener("click", () => post({ type: "openGeneral" }));
     app.querySelector(".cancel")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "cancelStart" }); });
     cmd();
   }
@@ -372,6 +378,9 @@
         <label class="field"><span class="muted small">About you (optional): background, what you want from explanations</span>
           <textarea class="you-about" rows="2" placeholder="PhD student in ecology; comfortable with Python, new to testing.">${esc(state.you.about)}</textarea></label>
         <label class="reason"><input type="checkbox" class="you-walkthrough" ${state.you.walkthrough ? "checked" : ""}> Walk me through each commit as it comes up</label>
+        <label class="reason"><input type="checkbox" class="you-full-in-chat" ${state.you.fullInChat !== false ? "checked" : ""}> Post the full explanation of each commit in the chat (the Review panel shows a short summary either way)</label>
+        <label class="field"><span class="muted small">Summary in the Review panel</span><select class="you-summary-style">
+          ${[["bullets", "bullet points"], ["paragraph", "short paragraph"]].map(([v, l]) => `<option value="${v}" ${(state.you.summaryStyle || "bullets") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       </div>
       <div class="setting">
         <div class="heading">Claude Code</div>
@@ -412,7 +421,9 @@
         explainerModel: app.querySelector(".explainer-model").value, quizModel: app.querySelector(".quiz-model").value, command: app.querySelector(".command").value.trim(),
         you: { profile: app.querySelector('input[name="you-profile"]:checked')?.value || "custom",
           detail: app.querySelector(".you-detail").value, familiarity: app.querySelector(".you-familiarity").value,
-          about: app.querySelector(".you-about").value.trim(), walkthrough: app.querySelector(".you-walkthrough").checked } });
+          about: app.querySelector(".you-about").value.trim(), walkthrough: app.querySelector(".you-walkthrough").checked,
+          fullInChat: app.querySelector(".you-full-in-chat").checked,
+          summaryStyle: app.querySelector(".you-summary-style").value } });
     });
     wireRequirements(app);
     // Picking a profile fills in its detail and familiarity; they can still be changed (that makes it "custom").
@@ -431,18 +442,52 @@
     commands(app);
   }
 
+  // A file as a small colored type badge (like an editor's file icon), its name, and its folder dimmed.
+  const FILE_TYPES = { py: ["PY", "#3572a5"], ts: ["TS", "#3178c6"], tsx: ["TSX", "#3178c6"], js: ["JS", "#e8d44d"],
+    jsx: ["JSX", "#e8d44d"], mjs: ["JS", "#e8d44d"], json: ["{}", "#cbcb41"], md: ["MD", "#519aba"], css: ["CSS", "#563d7c"],
+    scss: ["SCSS", "#c6538c"], html: ["HTML", "#e34c26"], yml: ["YML", "#cb171e"], yaml: ["YML", "#cb171e"], toml: ["TOML", "#9c4221"],
+    sh: ["SH", "#89e051"], go: ["GO", "#00add8"], rs: ["RS", "#dea584"], java: ["JAVA", "#b07219"], c: ["C", "#555555"],
+    cpp: ["C++", "#f34b7d"], h: ["H", "#555555"], cs: ["C#", "#178600"], rb: ["RB", "#701516"], swift: ["SWIFT", "#f05138"],
+    kt: ["KT", "#a97bff"], sql: ["SQL", "#e38c00"], txt: ["TXT", "#888888"], svg: ["SVG", "#ffb13b"], png: ["IMG", "#a074c4"],
+    jpg: ["IMG", "#a074c4"], ipynb: ["NB", "#da5b0b"], r: ["R", "#198ce7"] };
+  /** Five blocks, green for added lines and red for removed, like GitHub's diffstat. */
+  function changeBar(added, removed) {
+    const total = added + removed;
+    if (!total) return "";
+    const green = Math.round((added / total) * 5);
+    return `<span class="cbar" aria-hidden="true">${"<i class=\"a\"></i>".repeat(green)}${"<i class=\"d\"></i>".repeat(5 - green)}</span>`;
+  }
+
+  function fileChip(path) {
+    const name = String(path).replace(/\/$/, "").split("/").pop();
+    const dir = String(path).slice(0, String(path).length - name.length);
+    const folder = String(path).endsWith("/");
+    const ext = folder ? "" : (name.includes(".") ? name.split(".").pop().toLowerCase() : "");
+    const [label, color] = folder ? ["DIR", "#8a8a8a"] : FILE_TYPES[ext] || [(ext || "FILE").slice(0, 4).toUpperCase(), "#8a8a8a"];
+    const test = /(^|\/)(tests?|__tests__|spec)\/|(^|\/)test_|_test\.|\.(test|spec)\./i.test(path);
+    return `<span class="file-chip" title="${esc(path)}"><span class="ftype" style="--ft:${color}">${esc(label)}</span>` +
+      `${dir ? `<span class="fdir">${esc(dir)}</span>` : ""}<span class="fbase">${esc(name)}</span>${test ? `<span class="ftest">test</span>` : ""}</span>`;
+  }
+
   // Planning: grill-me is interviewing in the chat; once it saved a draft plan, the engineer approves it here (Gate 2).
   function planning(state) {
     graph = undefined;
     const d = state.draft || {};
-    const steps = d.plan ? d.plan.steps.map((s) => `<div class="plan-step">
-        <div><span class="step">#${s.number}</span><b>${esc(s.title)}</b>${s.risk ? `<span class="tag amber">${esc(s.risk)}</span>` : ""}</div>
-        <div class="muted small">${esc(s.intent)}</div>
-        ${s.acceptance ? `<div class="small">Done when: ${esc(s.acceptance)}</div>` : ""}
-        ${s.touches.length ? `<div class="muted small mono">${s.touches.map(esc).join(", ")}</div>` : ""}</div>`).join("") : "";
+    // Each step its own card in its own color, so steps are easy to tell apart; long fields become bullet points.
+    const bullets = (text) => {
+      const parts = String(text || "").split(/;\s+|\.\s+(?=[A-Z`])/).map((p) => p.trim().replace(/\.$/, "")).filter(Boolean);
+      return parts.length > 1 ? `<ul>${parts.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : `<p>${esc(parts[0] || "")}</p>`;
+    };
+    const steps = d.plan ? d.plan.steps.map((s, i) => `<div class="plan-step" style="--step: var(--step-${i % 6})">
+        <div class="plan-step-head"><span class="step-num">${s.number}</span><b>${esc(s.title)}</b>
+          ${s.risk ? `<span class="tag amber">risk: ${esc(s.risk)}</span>` : ""}
+          ${(s.depends_on || []).length ? `<span class="tag muted">after ${s.depends_on.map((n) => `#${n}`).join(", ")}</span>` : ""}</div>
+        <div class="plan-field"><span class="plan-label">What</span>${bullets(s.intent)}</div>
+        ${s.acceptance ? `<div class="plan-field"><span class="plan-label">Done when</span>${bullets(s.acceptance)}</div>` : ""}
+        ${s.touches.length ? `<div class="plan-field"><span class="plan-label">Files</span><div class="plan-files">${s.touches.map(fileChip).join("")}</div></div>` : ""}</div>`).join("") : "";
     app.innerHTML = `<div class="form">
       <div class="summary"><span class="feature">${esc(state.feature)}</span><span class="pill">planning</span></div>
-      ${d.plan ? `<div class="heading">Plan: ${esc(d.plan.title)}</div>${steps}
+      ${d.plan ? `<div class="heading">Plan: ${esc(d.plan.title)}</div><div class="plan-steps">${steps}</div>
           <div class="actions"><button class="approve-plan">Approve plan and start coding</button>
             <button class="secondary show-chat">Ask for changes in the chat</button></div>
           ${d.spec ? "" : `<p class="warn small">grill-me has not saved your confirmed spec summary yet, so scoping.md will hold the plan only.</p>`}`
@@ -536,7 +581,7 @@
       : row.verdict === "patch" ? "patched; the coder is fixing it" : isNext ? "next to review" : "waiting for earlier commits";
     const plan = show.plan || {};
     const outside = plan.outside_touches || [];
-    const usedBy = groupBy(show.used_by, (u) => u.symbol);
+    const usedBy = groupBy((show.used_by || []).filter((u) => !/^\.(claude|explain|ownit)\//.test(u.file)), (u) => u.symbol); // not the tool's own skill copies
     const read = new Set(state.read || []);
     const unread = show.files.filter((f) => !read.has(f.path)).length;
     const locked = unread > 0 || state.quizzing;
@@ -545,7 +590,7 @@
       : unread ? `<div class="gate muted small">Scroll to the end of ${unread} more file${unread === 1 ? "" : "s"} to unlock Approve. Patch and Reject work now.</div>`
       : row.quiz === "fail" ? `<div class="gate amber-text small">Last quiz not passed. Approve to try again, or ask the explainer first.</div>`
       : `<div class="gate muted small">Every file read. Approve starts a short quiz in the chat.</div>`;
-    const actions = isNext ? `<div class="actions">
+    const actions = isNext ? `<div class="actions review-actions">
         <button data-act="approve" ${locked ? "disabled" : ""} title="${unread ? "Read every file first" : "Starts the quiz"}">✓ Approve</button>
         <button class="secondary" data-act="patch">✎ Patch</button>
         <button class="secondary danger" data-act="reject">✕ Reject</button></div>
@@ -564,12 +609,16 @@
       ${checks(show)}
       ${entry ? `<div class="asked"><span class="tag ${entry.kind === "reject" ? "red" : "amber"}">${esc(entry.id)} ${entry.kind}${entry.reason ? ` · ${esc(entry.reason)}` : ""}</span> You asked: ${esc(entry.note)}${show.replaces ? ` · <a href="#" class="compare">compare with the rejected version</a>` : ""}</div>` : ""}
       ${actions}${gate}${isNext ? `<div class="keys muted">A approve · P patch · R reject · J/K files · Enter open</div>` : ""}</div>
-      <p class="muted small">${html ? "The explainer explains this commit in the chat on the right." : "The explainer is writing this explanation…"}
-        <a href="#" class="show-chat">Show in chat</a></p>
-      <details open><summary>Files <span class="muted small">${show.files.length - unread} of ${show.files.length} read</span> <a href="#" class="open-all">open all</a></summary>
-        ${show.files.map((f) => `<div class="file" data-path="${esc(f.path)}"><span class="read-mark ${read.has(f.path) ? "green-text" : "muted"}" title="${read.has(f.path) ? "Read to the end" : "Not read to the end yet"}">${read.has(f.path) ? "✓" : "○"}</span><span class="fname">${esc(f.path)}</span>
-          <span class="muted">${f.status === "modified" ? "" : f.status} <span class="add">+${f.added}</span> <span class="del">−${f.removed}</span></span>
+      <details open class="review-files"><summary>Files <span class="muted small">${show.files.length - unread} of ${show.files.length} read · <span class="add">+${show.files.reduce((n, f) => n + f.added, 0)}</span> <span class="del">−${show.files.reduce((n, f) => n + f.removed, 0)}</span></span> <a href="#" class="open-all">open all</a></summary>
+        ${show.files.map((f) => `<div class="file" data-path="${esc(f.path)}"><span class="read-mark ${read.has(f.path) ? "green-text" : "muted"}" title="${read.has(f.path) ? "Read to the end" : "Not read to the end yet"}">${read.has(f.path) ? "✓" : "○"}</span><span class="fname">${fileChip(f.path)}</span>
+          <span class="fstat">${f.status === "modified" ? "" : `<span class="muted small">${f.status}</span>`} <span class="add">+${f.added}</span> <span class="del">−${f.removed}</span>${changeBar(f.added, f.removed)}</span>
           ${outside.includes(f.path) ? `<span class="tag red" title="Not in the step's touches">outside step</span>` : ""}</div>`).join("")}
+      </details>
+      <details open class="review-explanation"><summary>Summary</summary>
+        ${state.brief ? `<div class="explanation-brief">${state.brief}</div>`
+          : html ? "" : `<p class="muted small"><span class="spinner" aria-hidden="true"></span> The explainer is writing this explanation…</p>`}
+        ${html ? `<details class="full-explanation"><summary class="small">Full explanation</summary><div class="msg explainer explanation-body">${html}</div></details>
+          <p class="small"><a href="#" class="show-chat">Open the full explanation in the chat</a></p>` : ""}
       </details>
       <details open><summary>Impact</summary>
         ${show.symbols.length ? `<div class="heading">Changed</div>` + show.symbols.map((sym) =>
@@ -751,7 +800,7 @@
     const out = [];
     const t = show.tests_run;
     if (t) out.push(t.ran === false ? `<span class="tag amber" title="${esc(t.tail)}">tests could not run</span>`
-      : `<span class="tag ${t.passed ? "green" : "red"}" title="${esc(t.command)}\n\n${esc(t.tail)}">tests ${t.passed ? "passed" : "failed"} (${t.seconds} s)</span>`);
+      : `<span class="tag ${t.passed ? "green" : "red"}" title="${esc(t.command)}\n\n${esc(t.tail)}">${t.scope ? "step tests" : "tests"} ${t.passed ? "passed" : "failed"} (${t.seconds} s${t.reused ? ", in the coder's run" : ""})</span>`);
     const a = show.acceptance;
     if (a) out.push(`<span class="tag ${a.verdict === "met" ? "green" : a.verdict === "not met" ? "red" : "amber"}" title="${esc(a.text)}">acceptance ${esc(a.verdict)}</span>`);
     return out.length ? `<div class="checks">${out.join("")}</div>` : "";
@@ -785,7 +834,11 @@
       return;
     }
     if (!chat) {
-      app.innerHTML = `<div class="chat"><div class="log"></div>
+      const saved = (vscode.getState() || {}).railOpen;
+      app.innerHTML = `<div class="chat-shell ${saved === false || (saved === undefined && window.innerWidth < 640) ? "rail-closed" : ""}">
+        <nav class="rail"></nav><div class="chat"><div class="chat-head"><button class="secondary rail-toggle" title="Show or hide the chat list">☰</button>
+        <span class="chat-title"></span><span class="filters"></span></div>
+        <div class="readonly-bar" hidden></div><div class="log"></div>
         <div class="status"><span class="muted activity"></span>
         <span class="tools"><label class="toggle muted"><input type="checkbox"> Show activity</label>
         <a href="#" class="restart" title="Start a fresh explainer session">Restart</a></span></div>
@@ -794,10 +847,17 @@
           <button class="secondary small-btn" data-say="Say that more simply.">Simpler</button>
           <button class="secondary small-btn" data-say="Go on.">Go on</button></div>
         <div class="composer"><textarea rows="3" placeholder="Ask, or answer the question"></textarea>
-        <button>Send</button></div></div>`;
+        <button>Send</button></div></div></div>`;
+      app.querySelector(".rail-toggle").addEventListener("click", () => {
+        const shell = app.querySelector(".chat-shell");
+        shell.classList.toggle("rail-closed");
+        vscode.setState({ ...(vscode.getState() || {}), railOpen: !shell.classList.contains("rail-closed") });
+      });
       app.querySelectorAll("[data-ask]").forEach((el) => el.addEventListener("click", () => post({ type: "ask", kind: el.dataset.ask })));
       app.querySelectorAll("[data-say]").forEach((el) => el.addEventListener("click", () => post({ type: "send", text: el.dataset.say })));
-      chat = { log: app.querySelector(".log"), activity: app.querySelector(".activity"), area: app.querySelector("textarea") };
+      chat = { log: app.querySelector(".log"), activity: app.querySelector(".activity"), area: app.querySelector("textarea"),
+        rail: app.querySelector(".rail"), title: app.querySelector(".chat-title"), filters: app.querySelector(".filters"),
+        readonly: app.querySelector(".readonly-bar"), filter: "all" };
       // The box grows with what is typed, up to 40% of the panel, then scrolls; it shrinks back after sending.
       const grow = () => {
         chat.area.style.height = "auto";
@@ -826,8 +886,20 @@
       });
     }
     chat.state = state;
-    const atBottom = chat.log.scrollHeight - chat.log.scrollTop - chat.log.clientHeight < 40;
-    chat.log.innerHTML = state.messages.filter((m) => showActivity || !m.quiet).map((m) => {
+    const viewKey = JSON.stringify(state.viewing || {});
+    if (chat.viewKey !== viewKey) { chat.viewKey = viewKey; chat.filter = "all"; chat.forceBottom = true; }
+    drawRail(state);
+    drawChatHead(state);
+    const atBottom = chat.forceBottom || chat.log.scrollHeight - chat.log.scrollTop - chat.log.clientHeight < 40;
+    chat.forceBottom = false;
+    const general = state.viewing && state.viewing.kind === "general";
+    const hide = (sel, yes) => { app.querySelector(sel).style.display = yes ? "none" : ""; }; // CSS display beats [hidden]
+    hide(".asks", !!state.readOnly || general);
+    hide(".composer", !!state.readOnly);
+    hide(".status .tools", !!state.readOnly || general);
+    chat.area.placeholder = general ? "Ask anything about this repository" : "Ask, or answer the question";
+    const shown = state.messages.filter((m) => showActivity || !m.quiet).filter((m) => keep(m, chat.filter));
+    chat.log.innerHTML = shown.map((m) => {
       const quiet = m.quiet ? " quiet" : "";
       if (m.role === "you") return `<div class="msg you">${esc(m.text)}</div>`;
       const tag = m.commit ? ` data-commit="${m.commit}"` : "";
@@ -837,7 +909,7 @@
       return `<div class="msg ${m.role}">${esc(m.text)}</div>`;
     }).join("");
     // Past sessions (what Restart archived): one link at the top brings them back into the log.
-    if (state.history) {
+    if (state.history && chat.filter === "all") {
       const link = document.createElement("div");
       link.className = "msg divider";
       link.innerHTML = `<span><a href="#" class="show-history">Show earlier conversations (${state.history} messages)</a></span>`;
@@ -849,7 +921,8 @@
     // Buttons work on the newest message only, and only until the engineer answers it: a finished message is
     // complete, so its quiz can be answered while the explainer is still busy with something else.
     const last = [...chat.log.querySelectorAll(".msg:not(.divider):not(.tool)")].pop();
-    chat.log.querySelectorAll(".msg.explainer").forEach((bubble) => cards(bubble, state, bubble === last));
+    chat.log.querySelectorAll(".msg.explainer").forEach((bubble) => cards(bubble, state, !state.readOnly && chat.filter === "all" && bubble === last));
+    if (!shown.length && chat.filter !== "all") chat.log.innerHTML = `<p class="muted pad">Nothing here yet.</p>`;
     chat.activity.innerHTML = !state.running ? "Not running. Send a message to start it."
       : state.busy ? `<span class="spinner" aria-hidden="true"></span>${esc(state.activity || "Thinking…")}${elapsed(state.since)}` : "";
     if (state.draft) drawDraft(state.draft, false);
@@ -860,6 +933,83 @@
       chat.log.append(wait);
     }
     if (atBottom) chat.log.scrollTop = chat.log.scrollHeight;
+  }
+
+  // --- The chat list (left rail) and the chat's header filters ------------------------------------------------
+
+  const ago = (t) => {
+    const m = Math.round((Date.now() - t) / 60000);
+    return m < 1 ? "now" : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
+  };
+  const STATE_LABEL = { planning: "planning", coding: "coding", review: "to review", done: "done" };
+
+  function drawRail(state) {
+    const nav = state.nav || { general: [], features: [] };
+    const v = state.viewing || { kind: "live" };
+    const isOpen = (t) => t.kind === "general" ? v.kind === "general" && v.id === t.id
+      : v.kind === "stored" ? v.feature === t.feature && v.chat === t.chat
+      : v.kind === "live" && t.feature === nav.current && t.live && t.chat === state.liveChat;
+    const item = (target, label, meta, extra = "") => // "title" shows the whole name when it is cut
+
+      `<div class="rail-item ${isOpen(target) ? "active" : ""}" data-target='${esc(JSON.stringify(target))}'>
+        <span class="rail-label" title="${esc(label)}">${esc(label)}</span><span class="rail-meta muted">${meta}</span>${extra}</div>`;
+    chat.rail.innerHTML = `<button class="new-chat">＋ New chat</button>
+      <div class="rail-head">Chats</div>
+      ${nav.general.length ? nav.general.map((g) => item({ kind: "general", id: g.id }, g.title, ago(g.updated),
+        `<a href="#" class="rail-del" data-id="${esc(g.id)}" title="Delete this chat">✕</a>`)).join("")
+        : `<div class="muted small rail-empty">Talk about the code without starting a feature.</div>`}
+      <div class="rail-head">Features</div>
+      ${nav.features.length ? nav.features.map((f) => `<div class="rail-feature ${f.current ? "current" : ""}">
+        <div class="rail-fname"><span class="fdot ${f.state}"></span><b>${esc(f.name)}</b>
+          <span class="muted small">${f.toReview ? `${f.toReview} to review` : STATE_LABEL[f.state] || ""}</span>
+          ${f.current ? `<span class="tag">open</span>` : `<a href="#" class="rail-switch" data-feature="${esc(f.name)}" title="Make this the feature the Review panel and the chat work on">switch</a>`}</div>
+        ${f.chats.map((ch) => item({ kind: "stored", feature: f.name, chat: ch.chat, live: f.current && ch.chat !== "history" }, ch.title,
+          ch.count ? String(ch.count) : "")).join("")}</div>`).join("")
+        : `<div class="muted small rail-empty">No features yet. Start one from the Explain sidebar.</div>`}`;
+    chat.rail.querySelector(".new-chat").addEventListener("click", () => post({ type: "newChat" }));
+    chat.rail.querySelectorAll(".rail-item").forEach((el) => el.addEventListener("click", (e) => {
+      if (e.target.closest(".rail-del")) return;
+      const target = JSON.parse(el.dataset.target);
+      delete target.live;
+      post({ type: "openChat", target });
+      if (window.innerWidth < 640) app.querySelector(".chat-shell").classList.add("rail-closed");
+    }));
+    chat.rail.querySelectorAll(".rail-del").forEach((el) => el.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation(); post({ type: "deleteChat", id: el.dataset.id });
+    }));
+    chat.rail.querySelectorAll(".rail-switch").forEach((el) => el.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation(); post({ type: "switchFeature", feature: el.dataset.feature });
+    }));
+  }
+
+  /** Which messages a filter keeps: Questions (your questions and their answers), Quiz, or one commit's thread. */
+  function keep(m, filter) {
+    if (filter === "all") return true;
+    if (filter === "quiz") return !!m.quiz;
+    if (filter === "questions") return !m.quiz && !m.commit && (m.role === "you" || m.role === "explainer");
+    return m.about === filter;
+  }
+
+  function drawChatHead(state) {
+    chat.title.textContent = state.title || "Explainer";
+    const v = state.viewing || {};
+    chat.readonly.hidden = !state.readOnly;
+    if (state.readOnly) {
+      const current = state.nav && state.nav.current === v.feature;
+      chat.readonly.innerHTML = `Read-only: an earlier conversation.${v.feature && !current
+        ? ` <a href="#" class="ro-switch">Switch to ${esc(v.feature)}</a> to continue it.` : ""}`;
+      chat.readonly.querySelector(".ro-switch")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "switchFeature", feature: v.feature }); });
+    }
+    if (!state.filters) { chat.filters.innerHTML = ""; return; }
+    const commits = [...new Set(state.messages.map((m) => m.about).filter(Boolean))];
+    const steps = state.steps || {};
+    const chip = (id, label, n) => `<button class="secondary chip ${chat.filter === id ? "on" : ""}" data-filter="${esc(id)}">${esc(label)}${n ? ` <span class="muted">${n}</span>` : ""}</button>`;
+    const count = (id) => state.messages.filter((m) => !m.quiet && m.role !== "info" && keep(m, id)).length;
+    chat.filters.innerHTML = chip("all", "All") + chip("questions", "Questions", count("questions")) + chip("quiz", "Quiz", count("quiz")) +
+      commits.map((sha) => chip(sha, steps[sha] !== undefined && steps[sha] !== null ? `#${steps[sha]}` : sha.slice(0, 7))).join("");
+    chat.filters.querySelectorAll(".chip").forEach((el) => el.addEventListener("click", () => {
+      chat.filter = el.dataset.filter; chat.forceBottom = true; drawChat(chat.state);
+    }));
   }
 
   // --- Chat cards: fenced blocks in the explainer's messages that the chat draws as UI (explain-review "Chat cards").
@@ -927,7 +1077,7 @@
           `<span class="pill-dot ${k < batch.index ? (batch.results[k] ? "right" : "wrong") : k === batch.index ? "current" : ""}"></span>`).join("")}</span>
           <span class="muted small">${batch.index ? `${batch.results.filter(Boolean).length} of ${batch.index} right so far · ` : ""}${tfCount - batch.index} left</span></div>` : "";
       const el = card("quiz-tf", `${label}${scope ? ` · ${scope}` : ""}`,
-        `${progress}<div class="tf-explanation" hidden>${esc(field("Explanation"))}</div>
+        `${progress}${field("Explanation") ? `<div class="tf-explanation"><span class="tf-part">What this code does</span>${esc(field("Explanation"))}</div>` : ""}
          ${field("Where") ? `<div class="tf-where small">Where to look: ${esc(field("Where"))} (highlighted in the editor)</div>` : ""}
          ${statement ? `<div class="tf-part muted small">${batch && batch.options && batch.options[i] ? "Question: pick one" : "Question: is this true or false?"}</div>
          <div class="tf-statement"><b>${esc(statement)}</b></div>` : ""}`);
@@ -936,6 +1086,32 @@
     };
     block("truefalse", tfCard);
     block("choice", tfCard);
+    // A General chat noticed a feature: offer to start it (grill-me gets this conversation as context).
+    block("start-feature", (text) => {
+      const field = (name) => (new RegExp(`^\\s*${name}:\\s*(.*)$`, "im").exec(text) || [])[1] || "";
+      const el = card("start-feature", "Start a feature?",
+        `<div class="sf-goal">${esc(field("Goal"))}</div>
+         <label class="field small"><span class="muted">Feature name</span><input type="text" class="sf-name" value="${esc(field("Name"))}" spellcheck="false"></label>
+         <div class="error-text sf-error" hidden>Lower-case letters, digits, '.', '_' or '-'.</div>
+         <div class="actions"><button class="sf-go" ${live ? "" : "disabled"}>Start feature</button>
+         <button class="secondary sf-no" ${live ? "" : "disabled"}>Keep chatting</button></div>`);
+      const input = el.querySelector(".sf-name");
+      input.addEventListener("keydown", (e) => e.stopPropagation());
+      el.querySelector(".sf-go").addEventListener("click", () => {
+        if (!/^[a-z0-9][a-z0-9._-]*$/.test(input.value)) { el.querySelector(".sf-error").hidden = false; return; }
+        post({ type: "startFromChat", name: input.value, goal: field("Goal") });
+      });
+      el.querySelector(".sf-no").addEventListener("click", () => post({ type: "send", text: "Not now, let's keep talking." }));
+      return el;
+    });
+    // grill-me's plan: saved and shown in the sidebar's Plan view; the chat only points there.
+    block("plan-saved", (text) => {
+      const n = Number((/Steps:\s*(\d+)/.exec(text) || [])[1] || 0);
+      const el = card("plan-saved", "", `<span>📋 <b>Plan saved</b>${n ? ` · ${n} step${n === 1 ? "" : "s"}` : ""}. Read it in the sidebar.</span>
+        <button class="secondary small-btn">Open the plan</button>`);
+      el.querySelector("button").addEventListener("click", () => post({ type: "command", name: "openPlan" }));
+      return el;
+    });
     block("trace", (text) => card("trace", "How it runs", `<ol>${lines(text).map((l) => `<li>${esc(l)}</li>`).join("")}</ol>`));
     block("risk", (text) => card("callout risk", "What could break", `<div>${esc(text)}</div>`));
     block("tested", (text) => card("callout tested", "What was tested", `<div>${esc(text)}</div>`));

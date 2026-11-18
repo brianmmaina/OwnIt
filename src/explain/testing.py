@@ -19,6 +19,13 @@ a failure of the commit.
 
     {"ran": true, "passed": true, "exit_code": 0, "command": "npm test",
      "tail": "...last lines of output...", "seconds": 4.2, "t": "2026-11-05T10:00:00Z"}
+
+`explain test --here [paths]` is the coder's way to test before it commits: it runs the same command in A's
+worktree (with `paths` appended for pytest, so a step can run only its own tests) and keeps the result as
+tests/tree-<tree>.json, keyed by the tree `explain commit` will record. When the explain agent then runs
+`explain test <sha>` and that commit's tree already passed there, the result is reused (`reused: true`) instead
+of running the suite a second time. A different tree, a failure or a run that could not start is never reused.
+`scope` lists the paths a narrowed run tested; it is absent for the whole suite.
 """
 
 import json
@@ -82,23 +89,83 @@ def command_for(repo: GitRepo, sha: str, config: dict) -> str | None:
     return None
 
 
-def run(repo: GitRepo, feature: str, sha: str, config: dict) -> dict:
-    sha = commits.full_sha(repo, sha)
-    command = command_for(repo, sha, config)
-    timeout = int(config.get("test_timeout") or 300)
-    start = time.monotonic()
-    exit_code, output = None, NO_COMMAND
-    if command:
-        exit_code, output = _run_in_scratch(repo, sha, command, timeout)
-    ran = exit_code is not None and exit_code != 127 and not COULD_NOT_RUN.search(output)
-    tail = "\n".join(output.rstrip().splitlines()[-TAIL_LINES:])
-    record = {"ran": ran, "passed": ran and exit_code == 0, "exit_code": exit_code, "command": command, "tail": tail,
-              "seconds": round(time.monotonic() - start, 1), "t": utc_now()}
-    path = _path(repo, feature, sha)
+def _tree_path(repo: GitRepo, feature: str, tree: str) -> str:
+    return os.path.join(state.shared_dir(repo, feature), TESTS_DIR, f"tree-{tree}.json")
+
+
+def _save(repo: GitRepo, feature: str, path: str, record: dict) -> None:
     with lock.locked(state.shared_dir(repo, feature)):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         lock.write_atomic(path, json.dumps(record, indent=2))
+
+
+def _record(command: str | None, exit_code: int | None, output: str, start: float) -> dict:
+    ran = exit_code is not None and exit_code != 127 and not COULD_NOT_RUN.search(output)
+    tail = "\n".join(output.rstrip().splitlines()[-TAIL_LINES:])
+    return {"ran": ran, "passed": ran and exit_code == 0, "exit_code": exit_code, "command": command, "tail": tail,
+            "seconds": round(time.monotonic() - start, 1), "t": utc_now()}
+
+
+def run(repo: GitRepo, feature: str, sha: str, config: dict) -> dict:
+    sha = commits.full_sha(repo, sha)
+    command = command_for(repo, sha, config)
+    earlier = lock.read_json(_tree_path(repo, feature, repo.out("rev-parse", f"{sha}^{{tree}}")))
+    if earlier and earlier.get("ran") and earlier.get("passed") and earlier.get("base_command") == command:
+        record = {**earlier, "reused": True, "t": utc_now()}  # the coder ran these tests on this exact tree
+    else:
+        timeout = int(config.get("test_timeout") or 300)
+        start = time.monotonic()
+        exit_code, output = _run_in_scratch(repo, sha, command, timeout) if command else (None, NO_COMMAND)
+        record = _record(command, exit_code, output, start)
+    _save(repo, feature, _path(repo, feature, sha), record)
     return {"commit": sha, **record}
+
+
+def worktree_tree(work: GitRepo) -> str:
+    """The tree `explain commit` would record for A's worktree right now (`add -A` into a scratch index)."""
+    index = os.path.abspath(os.path.join(work.path, work.out("rev-parse", "--git-path", "index")))
+    fd, scratch = tempfile.mkstemp(prefix="explain-index-")
+    os.close(fd)
+    try:
+        if os.path.exists(index):
+            with open(index, "rb") as src, open(scratch, "wb") as dst:
+                dst.write(src.read())
+        else:
+            os.unlink(scratch)
+        env = {"GIT_INDEX_FILE": scratch}
+        work.git("add", "-A", env=env)
+        return work.git("write-tree", env=env).stdout.strip()
+    finally:
+        if os.path.exists(scratch):
+            os.unlink(scratch)
+
+
+def run_here(repo: GitRepo, feature: str, config: dict, paths: list[str]) -> dict:
+    """`explain test --here [paths]`: the coder's run in A's worktree before it commits (see the module doc)."""
+    work = state.worktree(repo, feature)
+    state.exclude_local_files(work)
+    head = work.out("rev-parse", "HEAD")
+    base = command_for(repo, head, config)
+    command = base
+    if base and paths and "pytest" in base:
+        command = base + " " + " ".join(f'"{p}"' for p in paths)
+    timeout = int(config.get("test_timeout") or 300)
+    start = time.monotonic()
+    exit_code, output = (None, NO_COMMAND)
+    if command:
+        try:
+            proc = subprocess.run(command, shell=True, cwd=work.path, capture_output=True, text=True,
+                                  timeout=timeout, encoding="utf-8", errors="replace", env={**os.environ, "CI": "1"})
+            exit_code, output = proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+        except subprocess.TimeoutExpired as exc:
+            output = (exc.stdout if isinstance(exc.stdout, str) else "") + f"\nstopped after {timeout} s (test_timeout)"
+    record = _record(command, exit_code, output, start)
+    record["base_command"] = base
+    if command != base:
+        record["scope"] = list(paths)
+    tree = worktree_tree(work)
+    _save(repo, feature, _tree_path(repo, feature, tree), record)
+    return {"tree": tree, **record}
 
 
 def _run_in_scratch(repo: GitRepo, sha: str, command: str, timeout: int) -> tuple[int | None, str]:

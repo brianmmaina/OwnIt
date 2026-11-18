@@ -44,7 +44,8 @@ HOOK_EVENTS = {
 # The coder's routine commands, so its terminal only asks about the unusual ones.
 # The panel starts the coder with --permission-mode bypassPermissions (its worktree is under .git, where Claude Code
 # asks before every edit otherwise), so this list matters when the coder is started by hand.
-ALLOW = ("Bash(explain next:*)", "Bash(explain commit:*)", "Bash(explain status:*)", "Bash(python -m pytest:*)",
+ALLOW = ("Bash(explain next:*)", "Bash(explain commit:*)", "Bash(explain status:*)", "Bash(explain test:*)",
+         "Bash(python -m pytest:*)",
          "Bash(pytest:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)")
 
 

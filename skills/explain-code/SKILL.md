@@ -35,8 +35,21 @@ Repeat until `explain next` says `done`:
    Follow them from now on.
 2. Make the change, then **test it before you commit**. Nothing reaches the
    engineer untested:
-   - Run the project's existing tests (look for `tests/`, `test/`,
-     `package.json` scripts, `pytest`, `npm test`, a Makefile). They must pass.
+   - Run the tests through Explain, in your worktree, before you commit:
+     `explain test --here <test files> --json`. Explain records what passed on
+     exactly this code, so the review does not run the same tests again.
+     - **Most steps:** list only this step's tests: the test files in
+       `touches`, the ones you add or change, and the existing test file of
+       each module you edit (`src/x/state.py` → `tests/test_state.py`). That
+       keeps a step to seconds instead of minutes.
+     - **The whole suite** (`explain test --here --json`, no files) when
+       `explain next` says `"last": true`, when the step changes something
+       many modules use (shared helpers, config, a data format, the CLI's
+       arguments), or when you cannot tell which tests cover the change.
+     - Projects whose tests are not pytest always run the whole suite.
+     - `"passed": false` means fix it and run again. `"ran": false` means the
+       tests could not start: read `tail`, then use the project's own test
+       command (look for `tests/`, `package.json` scripts, a Makefile).
    - Add or update a test for this step's `acceptance` line when the code can
      be tested without hardware, a GUI or the network (pure functions, data
      handling, parsing). If the project has no test setup yet, add a minimal
@@ -53,7 +66,7 @@ Repeat until `explain next` says `done`:
 3. Say what you tested in the commit message, as its last lines:
 
    ```
-   Tested: python -m pytest (12 passed); py_compile Face Detection Image.py
+   Tested: explain test --here tests/test_state.py (12 passed); py_compile Face Detection Image.py
    Not tested: live camera (no camera in this environment)
    ```
 4. Commit through Explain, never with `git commit`:

@@ -106,7 +106,7 @@ export class ChatPanel {
         void vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
       }
     });
-    this.panel.iconPath = vscode.Uri.joinPath(media, "explain.svg");
+    this.panel.iconPath = vscode.Uri.joinPath(media, "icon.png");
     attach(this.panel.webview, this.extensionUri, "chat", () => this.last, this.onMessage);
     this.panel.onDidDispose(() => (this.panel = undefined));
   }
@@ -136,7 +136,7 @@ export class SettingsPanel {
     const media = vscode.Uri.joinPath(this.extensionUri, "media");
     this.panel = vscode.window.createWebviewPanel("explain.settings", "Explain Settings", await filesColumn(),
       { enableScripts: true, localResourceRoots: [media] });
-    this.panel.iconPath = vscode.Uri.joinPath(media, "explain.svg");
+    this.panel.iconPath = vscode.Uri.joinPath(media, "icon.png");
     attach(this.panel.webview, this.extensionUri, "settings", () => this.last, this.onMessage);
     this.panel.onDidDispose(() => (this.panel = undefined));
   }

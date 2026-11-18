@@ -8,7 +8,7 @@ import * as vscode from "vscode";
 import * as c from "./cli";
 import { fileAt, Notes, GitFiles, openCompare, openFile, SCHEME } from "./diff";
 import { aboutEngineer, agent, bundled, check, checked, PROFILES, setup, you } from "./core";
-import { Explainer } from "./explainer";
+import { chatKey, Explainer, Message } from "./explainer";
 import { hideQuizAnswers } from "./events";
 import { parseWhere, pickStatements, QuizBox, shuffleChoices, TrueFalse, trueFalseBlocks } from "./quizbox";
 import { Highlights } from "./selection";
@@ -20,7 +20,7 @@ const CODER = "Explain: coder";
 let context: vscode.ExtensionContext;
 let status: c.Status | undefined;
 let selected: string | undefined; // the commit the Review view shows; undefined = the next to review
-let shown: { key: string; show: c.Show; html: string } | undefined;
+let shown: { key: string; show: c.Show; html: string; brief: string } | undefined;
 let lastPoke = "";
 let lastWake = ""; // the state wakeCoder last looked at
 let interviewDue = false; // every commit was just approved; start the interview once the explainer is free
@@ -57,6 +57,7 @@ let settingsView: SettingsPanel;
 let planningBusy = false; // the last busy state the planning view was drawn with
 let explainer: Explainer;
 let writer: Explainer; // explains new commits in the background (see Role in explainer.ts)
+let general: Explainer; // the chat with no feature (General chats in the chat list)
 let quizzer: Explainer; // prepares each commit's approval quiz in the background, on its own model (explain.quizModel)
 /** Quiz rounds prepared ahead of time, by commit: shown the moment the engineer presses Approve. */
 const prepared = new Map<string, string>();
@@ -324,11 +325,12 @@ async function postReview(): Promise<void> {
     });
     return;
   }
-  const key = `${sha}:${row.explained}:${row.verdict}:${row.quiz}`;
+  const key = `${sha}:${row.explained}:${row.verdict}:${row.quiz}:${you().summaryStyle}`;
   if (shown?.key !== key) {
     const show = await c.cli<c.Show>(["show", sha, "--feature", status.feature]);
     const html = show.explanation ? await render(show.explanation) : "";
-    shown = { key, show, html };
+    const lead = show.explanation ? briefOf(show.explanation, you().summaryStyle) : "";
+    shown = { key, show, html, brief: lead ? await render(lead) : "" };
   }
   const waiting = status.pending.filter((r) => r.verdict === null);
   const later = status.pending.slice(status.pending.findIndex((r) => r.commit === sha) + 1);
@@ -340,6 +342,7 @@ async function postReview(): Promise<void> {
     type: "commit",
     show: shown.show,
     html: shown.html,
+    brief: shown.brief,
     row,
     isNext: sha === nextToReview(),
     position: waiting.findIndex((r) => r.commit === sha) + 1,
@@ -416,7 +419,7 @@ async function requestApproval(sha: string): Promise<void> {
   await startExplainer(feature);
   setQuizzing({ sha, since: show.quiz?.t ?? null });
   explainer.note(`Approval quiz · #${show.step} · ${sha.slice(0, 7)}`, sha);
-  chatView.reveal();
+  showFeatureChat();
   const ready = prepared.get(sha);
   if (ready) {
     // Written ahead by the quizzer: shown now, asked by the extension; the explainer joins for the results.
@@ -670,12 +673,141 @@ async function checkQuiz(): Promise<boolean> {
   return true;
 }
 
+// --- The chat list: General chats (no feature) and each feature's chats -------------------------------------
+
+/** What the chat panel shows: the current feature's live chat, a General chat, or a stored chat (read-only). */
+type Viewing = { kind: "live" } | { kind: "general"; id: string } | { kind: "stored"; feature: string; chat: "plan" | "explainer" | "history" };
+let viewing: Viewing = { kind: "live" };
+type GeneralChat = { id: string; title: string; updated: number };
+
+const GENERAL_PROMPT = "You are OwnIt's explainer in a general chat: no feature is running and no coder is working. " +
+  "Answer the engineer's questions about this repository by reading the code (Read, Grep, Glob, git log/show/diff). " +
+  "Keep answers short and concrete, with file:line references. You never edit files or start work yourself.\n\n" +
+  "When the engineer describes something they want built or changed (a feature, a fix, a refactor), first help them " +
+  "think it through in a reply or two, then end that reply with exactly one fenced block so the chat can offer to " +
+  "start it:\n```start-feature\nName: short_snake_case_name\nGoal: one sentence on what it will do\n```\n" +
+  "Offer it once per idea; if they say not now, keep chatting and do not offer it again for the same idea. " +
+  "Starting it hands this conversation to grill-me, which plans the feature with them.";
+
+function generalChats(): GeneralChat[] {
+  return context.workspaceState.get<GeneralChat[]>("explain.generalChats", []);
+}
+
+async function saveGeneralChat(id: string, patch: Partial<GeneralChat>): Promise<void> {
+  const list = generalChats();
+  const at = list.findIndex((g) => g.id === id);
+  const next = { ...(at >= 0 ? list[at] : { id, title: "New chat", updated: Date.now() }), ...patch };
+  await context.workspaceState.update("explain.generalChats", at >= 0 ? list.map((g, i) => (i === at ? next : g)) : [next, ...list]);
+}
+
+/** Shows the current feature's chat (the agents' flows call this: a walkthrough or quiz needs the live chat). */
+function showFeatureChat(): void {
+  if (viewing.kind !== "live") {
+    viewing = { kind: "live" };
+    void postChat();
+  }
+  chatView.reveal();
+}
+
+function storedMessages(feature: string, chat: "plan" | "explainer" | "history"): Message[] {
+  if (chat === "history") {
+    return context.workspaceState.get<Message[]>(`explain.history.${feature}`, []);
+  }
+  return context.workspaceState.get<Message[]>(chatKey("chat", feature, chat === "plan" ? "planner" : "explainer"), []);
+}
+
+/** Tags each message for the chat's filters: which commit it is about, and whether it belongs to a quiz. */
+function tagMessages(messages: Message[]): (Message & { about?: string; quiz?: boolean })[] {
+  let about: string | undefined;
+  let inQuiz = false;
+  return messages.map((m) => {
+    if (m.commit) about = m.commit;
+    if (m.role === "explainer" && !m.quiet) inQuiz = /```(truefalse|choice)\b/.test(m.text) || /^\s*A\)\s/m.test(m.text);
+    return { ...m, about, quiz: inQuiz && (m.role === "explainer" || m.role === "you") };
+  });
+}
+
+let navCache: { at: number; value: object } | undefined;
+
+/** The chat list for the panel's left rail (cached for 2 s: the chat is re-posted on every streamed event). */
+async function chatNav(): Promise<object> {
+  if (navCache && Date.now() - navCache.at < 2000) return navCache.value;
+  navCache = { at: Date.now(), value: await buildNav() };
+  return navCache.value;
+}
+
+async function buildNav(): Promise<object> {
+  const current = await c.currentFeature(context.workspaceState).catch(() => undefined);
+  const names = await c.features().catch(() => [] as string[]);
+  const features = await Promise.all(names.map(async (name) => {
+    const seeded = await c.seeded(name).catch(() => false);
+    const count = (chat: "plan" | "explainer" | "history") =>
+      storedMessages(name, chat).filter((m) => m.role === "you" || (m.role === "explainer" && !m.quiet)).length;
+    const isCurrent = name === current;
+    const toReview = isCurrent && status?.feature === name ? status.pending.filter((r) => r.verdict === null).length : 0;
+    const state = !seeded ? "planning" : isCurrent && status?.done ? "done" : toReview ? "review" : "coding";
+    return {
+      name, current: isCurrent, state, toReview,
+      chats: [
+        { chat: "plan", title: "Planning · grill-me", count: count("plan") },
+        ...(seeded ? [{ chat: "explainer", title: "Explainer", count: count("explainer") }] : []),
+        ...(count("history") ? [{ chat: "history", title: "Earlier sessions", count: count("history") }] : []),
+      ].filter((c2) => c2.count || (isCurrent && (c2.chat === "explainer" || (c2.chat === "plan" && !seeded)))),
+    };
+  }));
+  features.sort((a, b) => Number(b.current) - Number(a.current));
+  return { general: generalChats().sort((a, b) => b.updated - a.updated), features, current };
+}
+
+/** What the chat shows for a message: grill-me's ```spec and ```plan blocks hold markdown that the panel saves; shown
+ * as fenced code they would read as raw text, so they are drawn as a quoted card with their markdown rendered. */
+function forDisplay(text: string): string {
+  // The plan is read in the sidebar's Plan view, not in the chat: here it is one card with a link to it.
+  const steps = (body: string) => (body.match(/^##\s+#\d+/gm) || []).length;
+  return text
+    .replace(/```plan[^\n]*\n([\s\S]*?)(?:\n```|$)/g, (_all, body: string) => "```plan-saved\nSteps: " + steps(body) + "\n```")
+    .replace(/```spec[^\n]*\n([\s\S]*?)(?:\n```|$)/g, (_all, body: string) =>
+      "> **Your summary · saved as the spec**\n>\n" + body.split("\n").map((l) => `> ${l}`).join("\n"));
+}
+
+async function renderAll(messages: Message[]): Promise<object[]> {
+  return Promise.all(tagMessages(messages).map(async (m) => ({ ...m, html: m.role === "explainer" ? await render(forDisplay(m.text)) : undefined })));
+}
+
 async function postChat(): Promise<void> {
-  const messages = await Promise.all(
-    explainer.messages.map(async (m) => ({ ...m, html: m.role === "explainer" ? await render(m.text) : undefined })),
-  );
+  const nav = await chatNav();
+  if (viewing.kind === "general") {
+    const id = viewing.id;
+    const live = general.feature === id;
+    const msgs = live ? general.messages : context.workspaceState.get<Message[]>(chatKey("chat", id, "general"), []);
+    chatView.post({
+      type: "chat", nav, viewing, title: generalChats().find((g) => g.id === id)?.title ?? "New chat",
+      messages: await renderAll(msgs),
+      busy: live && general.busy, activity: live ? general.activity : "", since: general.since,
+      running: true, // a General chat starts on the first message
+      draft: live && general.draft ? await render(general.draft) : "",
+    });
+    return;
+  }
+  if (viewing.kind === "stored") {
+    const { feature, chat } = viewing;
+    chatView.post({
+      type: "chat", nav, viewing, readOnly: true,
+      title: `${feature} · ${chat === "plan" ? "Planning" : chat === "history" ? "Earlier sessions" : "Explainer"}`,
+      messages: await renderAll(storedMessages(feature, chat)),
+      busy: false, running: false, draft: "",
+    });
+    return;
+  }
+  const messages = await renderAll(explainer.messages);
   chatView.post({
     type: "chat",
+    nav,
+    viewing,
+    title: explainer.feature ? `${explainer.feature} · ${explainer.role === "planner" ? "Planning" : "Explainer"}` : "Explainer",
+    liveChat: explainer.role === "planner" ? "plan" : "explainer",
+    filters: explainer.role === "explainer", // All · Questions · Quiz · per commit
+    steps: status ? Object.fromEntries(status.history.map((r) => [r.commit, r.step])) : {},
     messages,
     busy: explainer.busy,
     activity: explainer.activity,
@@ -685,17 +817,96 @@ async function postChat(): Promise<void> {
       statements: batch.questions.map((q) => q.choice ? q.choice.question : q.statement),
       options: batch.questions.map((q) => q.choice?.options ?? null) } : undefined,
     running: explainer.running,
-    draft: explainer.draft ? await render(hideQuizAnswers(explainer.draft)) : "", // no quiz answers while streaming
+    draft: explainer.draft ? await render(forDisplay(hideQuizAnswers(explainer.draft))) : "", // no quiz answers while streaming
     // the read gate, for the chat's "Check your understanding" cards
     reading: shown ? { read: readFiles(shown.show.commit).size, total: shown.show.files.length } : undefined,
     history: explainer.history().length, // archived earlier sessions the engineer can bring back
-
   });
+}
+
+/** The chat list's clicks: open a chat, start a General one, delete one, or continue a feature's. */
+async function onChatList(message: any): Promise<void> {
+  navCache = undefined;
+  switch (message.type) {
+    case "newChat": {
+      const id = `g${Date.now()}`;
+      await saveGeneralChat(id, { title: "New chat", updated: Date.now() });
+      viewing = { kind: "general", id };
+      general.start(id, c.root(), "general", [aboutEngineer(), GENERAL_PROMPT].filter(Boolean).join("\n\n"));
+      if (message.reveal) chatView.reveal();
+      break;
+    }
+    case "openChat": {
+      const target = message.target as Viewing;
+      if (target.kind === "general") {
+        viewing = target;
+      } else if (target.kind === "stored") {
+        const current = await c.currentFeature(context.workspaceState);
+        const liveChat = target.feature === current && target.chat !== "history" &&
+          (target.chat === "plan") === (explainer.role === "planner");
+        viewing = liveChat ? { kind: "live" } : target;
+        if (liveChat) await startExplainer(target.feature);
+      } else {
+        viewing = { kind: "live" };
+      }
+      break;
+    }
+    case "switchFeature": {
+      viewing = { kind: "live" };
+      await selectFeature(message.feature);
+      break;
+    }
+    case "openGeneral": {
+      const latest = generalChats().sort((a, b) => b.updated - a.updated)[0];
+      if (!latest) return onChatList({ type: "newChat", reveal: true });
+      viewing = { kind: "general", id: latest.id };
+      chatView.reveal();
+      break;
+    }
+    case "startFromChat": {
+      // The General chat offered a feature and the engineer said yes: start it, and give grill-me the conversation.
+      const name = String(message.name);
+      const from = viewing.kind === "general" ? general.messages : [];
+      const talk = from.filter((m) => m.role === "you" || (m.role === "explainer" && !m.quiet))
+        .slice(-12).map((m) => `${m.role === "you" ? "Me" : "Explainer"}: ${m.text.replace(/```start-feature[\s\S]*?```/g, "").trim()}`)
+        .join("\n\n").slice(-6000);
+      await c.cli(["start", name]);
+      await forget(name);
+      starting = false;
+      viewing = { kind: "live" };
+      await selectFeature(name);
+      void explainer.send(`Context before you start: I came from a general chat about this. The goal: ${message.goal || name}.\n\n` +
+        `What we said there (most recent last):\n\n${talk}\n\nUse it: do not ask me again what this already answers.`,
+        { hidden: true, label: "Reading the chat…" });
+      break;
+    }
+    case "deleteChat": {
+      const id = String(message.id);
+      if (general.feature === id) general.reset();
+      await context.workspaceState.update(chatKey("chat", id, "general"), undefined);
+      await context.workspaceState.update(chatKey("session", id, "general"), undefined);
+      await context.workspaceState.update("explain.generalChats", generalChats().filter((g) => g.id !== id));
+      if (viewing.kind === "general" && viewing.id === id) viewing = { kind: "live" };
+      break;
+    }
+    case "sendGeneral": {
+      if (viewing.kind !== "general") return;
+      const id = viewing.id;
+      general.start(id, c.root(), "general", [aboutEngineer(), GENERAL_PROMPT].filter(Boolean).join("\n\n")); // no-op if running
+      const chat = generalChats().find((g) => g.id === id);
+      const title = chat && chat.title !== "New chat" ? chat.title : message.text.replace(/\s+/g, " ").slice(0, 48);
+      await saveGeneralChat(id, { title, updated: Date.now() });
+      void general.send(message.text);
+      break;
+    }
+  }
+  await postChat();
 }
 
 /** The reply as it is being written: only the live bubble is redrawn. */
 async function postDraft(): Promise<void> {
-  chatView.tell({ type: "draft", html: explainer.draft ? await render(hideQuizAnswers(explainer.draft)) : "" });
+  if (viewing.kind !== "live") return;
+  chatView.tell({ type: "draft", html: explainer.draft ? await render(forDisplay(hideQuizAnswers(explainer.draft))) : "" });
 }
 
 /** Keep the explainer going without the engineer having to ask: explain new commits in the background, walk the
@@ -779,7 +990,7 @@ function automate(feature: string): void {
   if (interviewDue && !status.interview?.current) {
     interviewDue = false;
     explainer.note("Signoff interview");
-    chatView.reveal();
+    showFeatureChat();
     explainer.send("Ready to sign off.", { hidden: true, label: "Starting the signoff interview…" });
   }
 }
@@ -791,7 +1002,7 @@ async function explanationOf(sha: string): Promise<string | null> {
 }
 
 /** Put a commit's explanation in the chat, as the explainer's message, under a divider naming the commit. */
-async function presentCommit(row: c.Row, entry?: c.Entry): Promise<boolean> {
+async function presentCommit(row: c.Row, entry?: c.Entry, force = false): Promise<boolean> {
   if (lastPresented === row.commit) {
     return true;
   }
@@ -807,9 +1018,24 @@ async function presentCommit(row: c.Row, entry?: c.Entry): Promise<boolean> {
     return false;
   }
   lastPresented = row.commit;
+  if (!force && !you().fullInChat) {
+    // The engineer reads the short summary in the Review panel; the full text comes to the chat on request.
+    explainer.note("Summary and impact are in the Review panel. Ask here, or press \"full explanation\" there.", row.commit);
+    return true;
+  }
   explainer.say(explanation, row.commit);
-  chatView.reveal();
+  showFeatureChat();
   return true;
+}
+
+/** The explanation's opening paragraph (what changed, before and after): the Review panel's short summary,
+ *  as one bullet per sentence unless the user prefers a paragraph. */
+function briefOf(explanation: string, style: "bullets" | "paragraph" = "bullets"): string {
+  const blocks = explanation.split(/\n\s*\n/).map((b) => b.trim()).filter((b) => b && !b.startsWith("#") && !b.startsWith("```"));
+  const lead = blocks[0] ?? "";
+  if (style === "paragraph" || /^\s*([-*]|\d+\.)\s/m.test(lead)) return lead; // already a list: keep it
+  const sentences = lead.replace(/\s*\n\s*/g, " ").split(/(?<=[.!?])\s+(?=[A-Z`*(\[])/).map((t) => t.trim()).filter(Boolean);
+  return sentences.length > 1 ? sentences.map((t) => `- ${t}`).join("\n") : lead;
 }
 
 /** As a commit comes up for review: its explanation at once, then the explainer's guided follow-up. */
@@ -850,7 +1076,7 @@ async function startExplainer(feature: string): Promise<void> {
     writer.start(feature, c.root(), "writer", aboutEngineer());
     quizzer.start(feature, c.root(), "quizzer", aboutEngineer());
   }
-  chatView.reveal();
+  showFeatureChat();
 }
 
 /** Gate 2: the engineer approved the draft plan. Seed scoping.md, then start the coder and the explainer. */
@@ -1032,6 +1258,19 @@ async function attest(): Promise<void> {
 }
 
 async function onMessage(message: any): Promise<void> {
+  if (message.type === "send" && viewing.kind === "live" && !explainer.feature &&
+      !(await c.currentFeature(context.workspaceState).catch(() => undefined))) {
+    await onChatList({ type: "newChat" }); // no feature yet: the message starts a General chat
+  }
+  if (["newChat", "openChat", "switchFeature", "deleteChat", "sendGeneral", "openGeneral", "startFromChat"].includes(message.type) ||
+      (message.type === "send" && viewing.kind === "general")) {
+    try {
+      await onChatList(message.type === "send" ? { ...message, type: "sendGeneral" } : message);
+    } catch (err) {
+      showError(err);
+    }
+    return;
+  }
   try {
     switch (message.type) {
       case "select": {
@@ -1082,7 +1321,7 @@ async function onMessage(message: any): Promise<void> {
       case "helpReject": {
         const row = status?.history.find((r) => r.commit === message.sha);
         await startExplainer(await requireFeature());
-        chatView.reveal();
+        showFeatureChat();
         explainer.send(
           `I'm thinking of rejecting ${message.sha.slice(0, 7)} (step #${row?.step}). Help me say why: from our ` +
             "conversation and the commit, pick a reason type (misread-plan, approach, bug, scope, quality or other) " +
@@ -1098,7 +1337,7 @@ async function onMessage(message: any): Promise<void> {
         }
         const feature = await requireFeature();
         await startExplainer(feature);
-        chatView.reveal();
+        showFeatureChat();
         const sha = nextToReview() ?? shown?.show.commit;
         if (message.kind === "where") {
           explainer.send("Where are we? Sum up the feature so far.");
@@ -1131,15 +1370,27 @@ async function onMessage(message: any): Promise<void> {
         }
         break;
       }
+      case "askCommit": {
+        // Review's "Ask about this commit": the question goes to the explainer, tied to the commit, answered in the chat.
+        if (roundRunning()) {
+          holdDuringRound(message.text);
+          return;
+        }
+        await startExplainer(await requireFeature());
+        showFeatureChat();
+        const sha = String(message.sha || "").slice(0, 7);
+        await answerOrSend(`About ${sha}${message.step !== null && message.step !== undefined ? ` (step #${message.step})` : ""}: ${message.text}`);
+        return;
+      }
       case "jumpTo": {
         // Review's "Show": scroll the chat back to this commit's explanation (posting it first if it is not there).
         const row = status?.history.find((r) => r.commit === message.sha);
         if (row && !explainer.presented(row.commit)) {
           lastPresented = undefined;
-          await presentCommit(row);
+          await presentCommit(row, undefined, true); // asked for: always the full text
           await postChat();
         }
-        chatView.reveal();
+        showFeatureChat();
         setTimeout(() => chatView.tell({ type: "jump", sha: message.sha, nonce: Date.now() }), 150);
         return;
       }
@@ -1199,12 +1450,16 @@ async function onMessage(message: any): Promise<void> {
         await approvePlan(await requireFeature());
         break;
       case "showChat":
-        chatView.reveal();
+        if (!(await c.currentFeature(context.workspaceState).catch(() => undefined))) {
+          await onChatList({ type: "openGeneral" }); // nothing to build yet: talk in a General chat
+          return;
+        }
+        showFeatureChat();
         return;
       case "finishInterview": {
         // The engineer has heard enough questions: grill-me stops and writes the plan, open points as risks.
         await startExplainer(await requireFeature());
-        chatView.reveal();
+        showFeatureChat();
         explainer.send("That's enough questions. Write the plan now: put anything still open in it as a risk or " +
           "an acceptance line, and list those under Open questions in the preamble.");
         break;
@@ -1241,9 +1496,12 @@ export function activate(ctx: vscode.ExtensionContext): void {
   explainer = new Explainer(ctx.workspaceState, log);
   writer = new Explainer(ctx.workspaceState, log);
   quizzer = new Explainer(ctx.workspaceState, log);
+  general = new Explainer(ctx.workspaceState, log);
+  general.onDidChange(() => viewing.kind === "general" && void postChat());
+  general.onDidDraft(() => viewing.kind === "general" && void postChat());
   quizzer.onDidChange(() => void collectPreparedQuiz());
   notes = new Notes(async (question) => {
-    chatView.reveal();
+    showFeatureChat();
     return explainer.send(question);
   });
   quizBox = new QuizBox(notes, (text) => void answerOrSend(text));
@@ -1314,7 +1572,13 @@ export function activate(ctx: vscode.ExtensionContext): void {
       await launchCoder(await requireFeature());
     }
   });
-  command("showChat", async () => chatView.reveal());
+  command("showChat", async () => {
+    // No feature open: the chat opens on a General chat, so there is always someone to talk to.
+    if (!(await c.currentFeature(context.workspaceState).catch(() => undefined)) && viewing.kind === "live") {
+      await onChatList({ type: "openGeneral" });
+    }
+    chatView.reveal();
+  });
   command("reportProblem", reportProblem);
   command("installMissing", async (name?: string) => installMissing(name));
   command("restartExplainer", async () => {
@@ -1377,6 +1641,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     { dispose: () => explainer.stop() },
     { dispose: () => writer.stop() },
     { dispose: () => quizzer.stop() },
+    { dispose: () => general.stop() },
     explainer.onDidDraft(() => postDraft()),
     explainer.onDidChange(() => {
       postChat();
@@ -1460,6 +1725,8 @@ async function onSettings(message: any): Promise<void> {
           await cfg.update("explainer.detail", message.you.detail, target);
           await cfg.update("explainer.familiarity", message.you.familiarity, target);
           await cfg.update("explainer.walkthrough", message.you.walkthrough, target);
+          await cfg.update("explainer.fullInChat", message.you.fullInChat !== false, target);
+          await cfg.update("explainer.summaryStyle", message.you.summaryStyle === "paragraph" ? "paragraph" : "bullets", target);
         }
         await check();
         vscode.window.setStatusBarMessage("Explain: settings saved", 3000);

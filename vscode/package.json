@@ -2,10 +2,11 @@
   "name": "explain-vscode",
   "displayName": "Explain",
   "description": "Review agent-written code commit by commit, with explanations.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "explain-lab",
   "private": true,
   "license": "MIT",
+  "icon": "media/icon.png",
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -259,6 +260,18 @@
           "type": "boolean",
           "default": true,
           "description": "Walk you through each commit as it comes up (the explanation is posted either way)."
+        },
+        "explain.explainer.fullInChat": {
+          "type": "boolean",
+          "default": true,
+          "description": "Post each commit's full explanation in the Explainer chat. The Review panel always shows a short summary with the impact; the full text stays one click away there."
+        },
+        "explain.explainer.summaryStyle": {
+          "type": "string",
+          "enum": ["bullets", "paragraph"],
+          "enumDescriptions": ["One bullet per point", "The explanation's opening paragraph as written"],
+          "default": "bullets",
+          "description": "How the Review panel shows each commit's short summary."
         }
       }
     },

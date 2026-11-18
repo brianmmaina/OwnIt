@@ -113,7 +113,10 @@ def build_parser() -> argparse.ArgumentParser:
     verdict_parser.add_argument("--note", default="")
     verdict_parser.add_argument("--reason", choices=verdict.REJECT_REASONS, help="why a reject (required for reject)")
     verdict_parser.add_argument("--force", action="store_true", help="approve without a passed approval quiz")
-    command("test").add_argument("sha")
+    test_parser = command("test")
+    test_parser.add_argument("sha", nargs="?", help="the commit to test (the explain agent)")
+    test_parser.add_argument("--here", nargs="*", metavar="PATH",
+                             help="coder: test A's worktree before committing, optionally only these test files")
     command("steer").add_argument("text")
     command("init", feature=False).add_argument("--commit", action="store_true", help="commit what init wrote")
     command("discard", feature=False).add_argument("name")
@@ -306,9 +309,17 @@ def _show(args):
 
 def _test(args):
     repo = _repo()
-    result = testing.run(repo, state.feature_from(repo, args.feature), args.sha, _settings(repo))
+    feature = state.feature_from(repo, args.feature)
+    if (args.sha is None) == (args.here is None):
+        raise ExplainError(EXIT_USAGE, "give a commit, or --here [test files] to test A's worktree")
+    if args.here is not None:
+        result = testing.run_here(repo, feature, _settings(repo), args.here)
+        where = "worktree"
+    else:
+        result = testing.run(repo, feature, args.sha, _settings(repo))
+        where = result["commit"][:7] + (" (reused the coder's run on this tree)" if result.get("reused") else "")
     word = "passed" if result["passed"] else "failed" if result["ran"] else "could not run"
-    return result, f"{result['commit'][:7]}: {result['command'] or 'tests'} {word}\n{result['tail']}"
+    return result, f"{where}: {result['command'] or 'tests'} {word}\n{result['tail']}"
 
 
 def _quiz(args):

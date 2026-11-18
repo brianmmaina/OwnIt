@@ -17,9 +17,10 @@ class GitRepo:
     def __init__(self, path: str):
         self.path = path
 
-    def git(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    def git(self, *args: str, check: bool = True, env: dict | None = None) -> subprocess.CompletedProcess:
         try:
-            proc = subprocess.run(["git", *args], cwd=self.path, capture_output=True, text=True)
+            proc = subprocess.run(["git", *args], cwd=self.path, capture_output=True, text=True,
+                                  env={**os.environ, **env} if env else None)
         except OSError as exc:
             raise ExplainError(EXIT_GIT, f"git {' '.join(args)} could not run: {exc}") from exc
         if check and proc.returncode != 0:

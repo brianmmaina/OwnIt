@@ -50,7 +50,7 @@ export function agent(): { command: string; coderModel: string | null; explainer
   };
 }
 
-export type You = { profile: string; about: string; detail: string; familiarity: string; walkthrough: boolean };
+export type You = { profile: string; about: string; detail: string; familiarity: string; walkthrough: boolean; fullInChat: boolean; summaryStyle: "bullets" | "paragraph" };
 
 /** Presets each profile sets detail and familiarity to (the Settings page applies them; "custom" leaves them). */
 export const PROFILES: Record<string, { detail: string; familiarity: string; label: string }> = {
@@ -69,6 +69,8 @@ export function you(): You {
     detail: cfg.get<string>("explainer.detail") || "standard",
     familiarity: cfg.get<string>("explainer.familiarity") || "familiar",
     walkthrough: cfg.get<boolean>("explainer.walkthrough") ?? true,
+    fullInChat: cfg.get<boolean>("explainer.fullInChat") ?? true,
+    summaryStyle: cfg.get<string>("explainer.summaryStyle") === "paragraph" ? "paragraph" : "bullets",
   };
 }
 

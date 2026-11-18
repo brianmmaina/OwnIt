@@ -65,9 +65,11 @@ def next_action(repo: GitRepo, feature: str, config: dict, wait: float = 60.0) -
     log = repo.out("rev-list", f"{state.target(repo, feature)[1]}..{a}")
     done = {commits.trailers(repo, sha)["step"] for sha in log.split()}
     _mark_seen(shared)
-    for step in _plan_steps(shared):
+    steps = _plan_steps(shared)
+    for step in steps:
         if step.number not in done:
-            return {"action": "go", "step": asdict(step), "steers": steers}
+            last = all(s.number in done for s in steps if s.number != step.number)
+            return {"action": "go", "step": asdict(step), "last": last, "steers": steers}
     return {"action": "done"}
 
 

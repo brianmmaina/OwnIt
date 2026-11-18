@@ -45,7 +45,13 @@ export const PLANNER_ALLOWED = [
 /** Which agent this is: the chat's grill-me while the feature is planned, the chat's explainer once it is seeded,
  * or the writer: a second explainer session, never shown, that writes each new commit's explanation in the
  * background so the chat's session is always free for the engineer. */
-export type Role = "planner" | "explainer" | "writer" | "quizzer";
+export type Role = "planner" | "explainer" | "writer" | "quizzer" | "general";
+
+/** workspaceState key of an agent's session or chat. The explainer's keep their old names; a general chat (no
+ * feature) is stored under its own id in place of the feature. */
+export function chatKey(what: "session" | "chat", feature: string | undefined, role: Role): string {
+  return role === "explainer" ? `explain.${what}.${feature}` : `explain.${what}.${role === "planner" ? "plan" : role}.${feature}`;
+}
 
 import { describeProgress, Message, newProgress, parseEvent, Progress, trackProgress } from "./events";
 
@@ -101,7 +107,7 @@ export class Explainer {
 
   /** workspaceState keys for this agent's session and chat. The explainer's keep their old names. */
   private key(what: "session" | "chat", feature = this.feature, role = this.role): string {
-    return role === "explainer" ? `explain.${what}.${feature}` : `explain.${what}.${role === "planner" ? "plan" : role}.${feature}`;
+    return chatKey(what, feature, role);
   }
 
   /** Starts (or resumes) the explainer, or grill-me, for `feature` in the main checkout. */
@@ -153,6 +159,8 @@ export class Explainer {
     } else if (role === "planner") {
       this.push({ role: "info", text: `Planning ${feature} with grill-me.` });
       this.write(`/explain-grill-me ${feature}`, { label: "Starting the interview…" });
+    } else if (role === "general") {
+      this.push({ role: "info", text: "New chat. Ask anything about this repository; no feature is running." });
     } else if (role === "writer" || role === "quizzer") {
       this.write(`/explain-review ${feature}`, { quiet: true, label: "Getting ready…" });
     } else {

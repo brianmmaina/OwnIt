@@ -3,6 +3,7 @@
 import io
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -288,3 +289,43 @@ def test_build_output_never_lands_in_a_commit(repo):
     c0 = code_step(repo, 0)["commit"]
     files = git(repo, "show", "--name-only", "--format=", c0).stdout.split()
     assert files and not any("__pycache__" in f or f.endswith(".pyc") or f == ".DS_Store" for f in files)
+
+
+def test_the_review_reuses_the_coders_test_run_on_the_same_tree(repo):
+    """`explain test --here` before the commit; `explain test <sha>` then reuses it instead of running again."""
+    (repo / ".explain" / "config.json").write_text(json.dumps(
+        {"integration_branch": "main", "max_unverified": 2, "require_quiz": False,
+         "test_command": f'"{sys.executable}" -c "print(1)"'}))
+    (work(repo) / "notes.py").write_text("x = 1\n", encoding="utf-8")
+    here = run("test", "--here", "--feature", "tags")
+    assert here["passed"] and "scope" not in here and here["tree"]
+    sha = run("commit", "1", "-m", "step one", "--feature", "tags")["commit"]
+    assert git(work(repo), "rev-parse", "HEAD^{tree}").stdout.strip() == here["tree"]
+    review = run("test", sha, "--feature", "tags")
+    assert review["passed"] and review["reused"]
+    # Different code: no reuse, the suite runs at the commit.
+    (work(repo) / "notes.py").write_text("x = 2\n", encoding="utf-8")
+    sha2 = run("commit", "1", "-m", "step one again", "--feature", "tags")["commit"]
+    assert not run("test", sha2, "--feature", "tags").get("reused")
+
+
+def test_a_failed_or_narrowed_run_is_recorded_as_such(repo):
+    (repo / ".explain" / "config.json").write_text(json.dumps(
+        {"integration_branch": "main", "max_unverified": 2, "require_quiz": False,
+         "test_command": f'"{sys.executable}" -c "raise SystemExit(1)"'}))
+    (work(repo) / "notes.py").write_text("x = 3\n", encoding="utf-8")
+    failed = run("test", "--here", "--feature", "tags")
+    assert failed["ran"] and not failed["passed"]
+    sha = run("commit", "1", "-m", "step one", "--feature", "tags")["commit"]
+    assert not run("test", sha, "--feature", "tags").get("reused")  # a failure is never reused
+
+
+def test_next_marks_the_last_step(repo):
+    assert run("next", "--wait", "0", "--feature", "tags")["last"] is False
+
+
+def test_here_with_files_runs_only_those_and_says_so(repo):
+    test_file = sorted((work(repo) / "tests").glob("test_*.py"))[0].relative_to(work(repo)).as_posix()
+    here = run("test", "--here", test_file, "--feature", "tags")
+    assert here["scope"] == [test_file] and test_file in here["command"]
+    assert here["passed"], here["tail"]

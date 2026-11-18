@@ -10,7 +10,7 @@ git diff c892880 upstream/main -- skills/git-signoff/attest.py init.py
 | Explain file | git-signoff source | Change |
 | --- | --- | --- |
 | `src/explain/errors.py` | `skills/git-signoff/attest.py 208-217` | AttestError -> ExplainError |
-| `src/explain/gitops.py` | `attest.py 223-252, 1783-1799` | notes ref -> refs/notes/explain |
+| `src/explain/gitops.py` | `attest.py 223-252, 1783-1799` | notes ref -> refs/notes/explain; `git()` takes optional extra `env` |
 | `src/explain/harness.py` | `attest.py 258-423` | GIT_SIGNOFF_TRANSCRIPT_FILE -> EXPLAIN_TRANSCRIPT_FILE; Antigravity and Codex adapters dropped |
 | `src/explain/profiles.py` | `attest.py 428-520 + profiles/*.md` | .git-signoff -> .explain; env var renamed |
 | `src/explain/config.py` | `attest.py 777-806` | path -> .explain/config.json; DEFAULTS new |
