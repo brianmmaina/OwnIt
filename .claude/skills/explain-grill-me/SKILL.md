@@ -156,7 +156,35 @@ preamble.
 ## 4. Plan generation (yours)
 
 Right after Gate 1 and the feature questions, draft `plan.md` yourself: split
-the feature into small steps, one commit each, in the order they must land.
+the feature into steps, one commit each, in the order they must land.
+
+### How many steps
+
+Use the **fewest steps that each make sense to review on their own**. Every
+step costs the engineer a review and a quiz, so a step must earn it:
+
+- Split where the *kind of risk* changes (a mechanical change vs. a behaviour
+  change vs. a security check), not by file area or module.
+- One mechanical change (a rename, a move, a reformat, a version bump) is
+  **one** step however many files it touches, together with its tests and docs.
+- Do not add a step for housekeeping the engineer can do themselves (committing
+  pending work, cleaning up), and do not add a docs-only step: docs go in the
+  step whose change they describe.
+- Before splitting further, look for work that already exists: other branches
+  (`git branch -a`, `git log --all --oneline -20`) and patches or scripts the
+  engineer mentioned. Reusing it is the Ponytail ladder's second rung.
+- Typical sizes: a small change 1 step, a rename or migration 2-3, a new
+  feature 3-5. More than 5 needs a reason in the preamble.
+
+### Ponytail ladder
+
+Apply the Ponytail decision ladder to the plan as a whole first (does each step
+need to exist? can two merge?), then when choosing the approach for each step.
+For every step, take the first option that fully works: skip it if it does not
+need to exist, reuse what is already in the codebase, use the standard library,
+use an installed dependency, make it a one-liner, and only then write new code.
+Write each step's `intent` so the coder knows which ladder rung applies.
+
 You determine everything:
 
 - **`touches`**: which files each step will modify (from your private
@@ -227,8 +255,8 @@ Write the whole plan in the chat as one `plan` block; the panel saves it
 - If the panel sends you "The plan was not saved: <error>", fix the plan and
   write the whole `plan` block again. Do not ask the engineer to debug format
   problems you caused. Never put ``` inside the block.
-- In the same message, after the block: show the plan (each step in a line or two: what it
-  does and why), then the risks, then ask:
+- In the same message, after the block: do **not** repeat the plan; the panel shows it in
+  the sidebar's Plan view and the chat shows only a "Plan saved" card. Give the risks, then ask:
 
   > Does this plan work for you? Approve it in the panel, or tell me what to
   > change.
