@@ -19,6 +19,10 @@ not allowed, ask once, then use exactly the same form afterwards.
 
 ## The loop
 
+Once, before the first step: run `explain config --json` and read
+`settings.ponytail`. Unless it is `"off"`, follow the Ponytail skill at that
+level (`lite`, `full` or `ultra`) for the rest of the session.
+
 Repeat until `explain next` says `done`:
 
 1. Run `explain next --json`. It answers one of:
@@ -33,7 +37,16 @@ Repeat until `explain next` says `done`:
    - `"action": "done"` — stop and say so.
    Every answer may carry `steers`: standing instructions from the engineer.
    Follow them from now on.
-2. Make the change, then **test it before you commit**. Nothing reaches the
+2. Read only what the step needs, then make the change:
+   - Start from the files in `touches` and the places the `intent` names
+     (`Where: ...`). Read each file once, whole or the named function, with
+     the Read tool. Find a symbol with one search, not by paging through a
+     file in many small `sed`/`head` chunks.
+   - Do not explore beyond `touches` unless a test or a build points you there.
+   - For a dependency, read its README or type definitions once; do not look
+     its API up piece by piece.
+   - Then write the code. A plan step is already decided: do not re-plan it.
+3. **Test it before you commit.** Nothing reaches the
    engineer untested:
    - Run the tests through Explain, in your worktree, before you commit:
      `explain test --here <test files> --json`. Explain records what passed on
@@ -50,7 +63,10 @@ Repeat until `explain next` says `done`:
      - `"passed": false` means fix it and run again. `"ran": false` means the
        tests could not start: read `tail`, then use the project's own test
        command (look for `tests/`, `package.json` scripts, a Makefile).
-   - Add or update a test for this step's `acceptance` line when the code can
+   - If the step changes no code (only docs, a SKILL.md, text or data), skip
+     the tests and write `Not tested: no code changed` in the commit message.
+   - Add or update a test for this step's `acceptance` line only when the step
+     adds non-trivial logic (see "Testing under Ponytail") and the code can
      be tested without hardware, a GUI or the network (pure functions, data
      handling, parsing). If the project has no test setup yet, add a minimal
      one in the project's language (for Python, `tests/test_<module>.py` run
@@ -63,13 +79,13 @@ Repeat until `explain next` says `done`:
      input, and check its output.
    - If anything fails, fix it before committing. Never commit code you know
      is broken.
-3. Say what you tested in the commit message, as its last lines:
+4. Say what you tested in the commit message, as its last lines:
 
    ```
    Tested: explain test --here tests/test_state.py (12 passed); py_compile Face Detection Image.py
    Not tested: live camera (no camera in this environment)
    ```
-4. Commit through Explain, never with `git commit`:
+5. Commit through Explain, never with `git commit`:
    - a plan step: `explain commit <n> -m "<what and why>" --json`
    - a fix or redo: `explain commit <entry.step> -m "<what and why>" --resolves <entry.id> --json`
    - a redo after a reject starts its message with `Redo #<step> (rejected: <entry.reason>): `
@@ -87,15 +103,8 @@ implement each step. The plan step is your task: implement everything its
 before new code, smallest diff, no extras), not the scope. Never skip or shrink
 what the plan says because Ponytail prefers less code.
 
-Check the active mode before you start:
-
-```
-explain config --json
-```
-
-Read `settings.ponytail`. If it is `"off"`, ignore Ponytail entirely for this
-session. Otherwise apply the mode (`lite`, `full`, or `ultra`) as described in
-the Ponytail skill.
+The mode comes from `explain config --json`, read once at the start of the
+loop. If it is `"off"`, ignore Ponytail entirely for this session.
 
 ### Testing under Ponytail
 
@@ -114,3 +123,5 @@ new test. Existing tests still must pass.
 - Never run `explain verdict`, `explain attest` or `explain seed`: those are
   the engineer's. Never edit files under `.git/`.
 - Never rewrite history on your branch (`reset`, `rebase`, `commit --amend`).
+- Run builds and tests in the foreground and wait for them. Never start one in
+  the background and poll it with `sleep`.

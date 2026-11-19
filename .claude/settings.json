@@ -11,17 +11,6 @@
         ]
       }
     ],
-    "PostToolUse": [
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "explain hook"
-          }
-        ]
-      }
-    ],
     "Notification": [
       {
         "matcher": "*",
