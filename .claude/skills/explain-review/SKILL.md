@@ -78,7 +78,10 @@ still works as a hand-written multiple-choice card, but the quiz never uses it.
    - Run the tests at that commit: `explain test <commit> --feature <feature> --json`.
      It runs the project's test command in a scratch copy of the commit and
      reports `ran`, `passed`, `exit_code` and the last lines of output. Cite the
-     result; never claim tests pass that you did not run. When `ran` is false
+     result; never claim tests pass that you did not run. `"reused": true` means
+     the coder already ran them on this exact code, so they did not run again;
+     `scope` then lists the only test files that ran (no `scope`: the whole
+     suite). Say "the step's tests passed" for a scoped run, never "all tests". When `ran` is false
      the tests could not run at all (no test command, a missing tool or
      package): say so and why, from the output, and never call it a failure of
      the commit. The engineer can set the command in Explain Settings.
