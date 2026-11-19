@@ -1,0 +1,75 @@
+# Explain attestation: Draw chat flowcharts with Pele
+
+Attested by bonnie.dido@gmail.com at 2026-11-19T04:57:30Z. Interview: passed.
+
+## Interview
+
+Got 10 of 11 quiz and signoff questions right: the exact pin, how Pele reaches the VSIX through media/, flowchart detection, the cache-on-success fallback, the dark-only CSS variables and that HTML labels are stripped, not shown as text. The one first-try miss, that a missing Pele file fails the compile rather than being skipped, is now cleared. Not checked by anyone: the manual Extension Development Host run and an explain test run on either commit.
+
+## Review in numbers
+
+2 commits approved, 0 patched, 0 rejected.
+
+## What happened, in order
+
+- No patches, rejects or steers: every commit was approved as written.
+
+## Commits
+
+### e8e11ec step #0: approve by bonnie.dido@gmail.com
+
+_not explained yet_
+
+Approval quiz: pass (5 asked, 1 missed). Understood the exact pin, how Pele reaches the VSIX only through media/, and that nothing loads Pele yet. Thought a missing pele.global.js would be skipped quietly; it actually fails the compile with ENOENT.
+
+### 60b8473 step #1: approve by bonnie.dido@gmail.com
+
+_not explained yet_
+
+Approval quiz: pass (5 asked, 0 missed). 5 of 5 right first time: flowchart detection past %% lines, cache-on-success fallback, the dark-only CSS variables, Pele and Mermaid loading independently, and that an HTML label is stripped to empty, not shown as literal text.
+
+## scoping.md
+
+# Scoping: Draw chat flowcharts with Pele
+
+## Spec
+
+Engineer's picture of the codebase: it helps an engineer code with AI and understand the code.
+
+Feature: Pele flowchart viewer.
+
+Goal: help the engineer see how code works through flowcharts, without changing anything that works today.
+
+- The only change is the renderer. Wherever Mermaid draws a flowchart/graph block today (the Explainer chat), Pele draws it instead. Pele is a fast, lightweight Mermaid renderer that outputs SVG you can theme.
+- If Pele fails, the block falls back to Mermaid, and if that fails too, it shows as code.
+- Every other diagram type (sequence and so on) stays on Mermaid.
+- Every view stays as it is today: no new Flowchart section in the Review panel, and no Mermaid in the sidebar.
+- HTML inside a flowchart label must show as plain text and never run.
+- Pele is the npm package "pele", pinned exactly as devDependency "pele": "1.13.0" (MIT, https://github.com/obsidianmd/pele). It is bundled at build time like Mermaid, so there is no new runtime dependency. package-lock.json must record integrity sha512-Ie8UKY9x00MsuR3jO6AzUwzK2Z6MIV3Tf4EDdITiuk8Uaz8K7g0R082WqsqNaSU8DdgkrRvZThzhit83mi/uiw==. It needs Node >= 20.
+
+## Plan
+
+# Plan: Draw chat flowcharts with Pele
+
+Two steps, because a new build dependency and a change in rendering behaviour are different kinds of risk. Nothing changes in core, docs/CONTRACT.md, the skills or the sidebar. The Explainer chat is the only place that draws diagrams today (vscode/src/views.ts:164-167).
+
+Pele details come from the engineer and could not be checked from the planning session (no npm access). Step #0 checks them.
+
+Open questions:
+- Read "the only change is the renderer" strictly. Out: the zoom viewer, live recolouring on theme switch, the Review Flowchart section and flowchartOf(), new explain-review instructions, Impact collapsing. Pele takes the same light/dark choice Mermaid gets today.
+- views.js is a webview script with no unit-test harness, so step #1 is checked by a manual run in the Extension Development Host with the sample blocks named in its acceptance line.
+
+## #0 Add Pele as a pinned dev dependency and ship its browser build in media/
+- intent: Get Pele into the packaged extension the same way Mermaid gets there, with no runtime dependency. Reuse rung: extend the existing copy script. If pele ships a browser/IIFE build, copy it as copy-mermaid.js copies mermaid.min.js. Otherwise bundle it with the installed esbuild into an IIFE that sets a global. Where: vscode/package.json devDependencies and the compile script; vscode/scripts/copy-mermaid.js next to the mermaid copy; .gitignore next to vscode/media/mermaid.min.js
+- touches: vscode/package.json, vscode/package-lock.json, vscode/scripts/copy-mermaid.js, .gitignore
+- acceptance: package.json has "pele": "1.13.0" exactly (no ^ or ~); package-lock.json records resolved https://registry.npmjs.org/pele/-/pele-1.13.0.tgz with integrity sha512-Ie8UKY9x00MsuR3jO6AzUwzK2Z6MIV3Tf4EDdITiuk8Uaz8K7g0R082WqsqNaSU8DdgkrRvZThzhit83mi/uiw== and the package metadata matches the spec (MIT, obsidianmd/pele), else the coder stops and reports; npm run compile writes the Pele file into vscode/media/; vsce ls lists it; npm test and ruff check . && pytest still pass
+
+## #1 Draw flowchart/graph blocks with Pele in the chat, falling back to Mermaid, then to code
+- intent: Swap the renderer only for flowcharts. drawDiagrams sends a block whose first meaningful line (after optional --- front matter and %%{init}%% / %% comment lines) starts with flowchart or graph to Pele. Other blocks keep going to mermaid.render as today. When Pele throws or returns nothing, the block goes to Mermaid, then to the existing pre/code fallback. Only successful renders are cached. Labels come out as text, never markup. Pele takes the same dark/default choice drawDiagrams gives Mermaid. Load Pele's script on the chat page only, beside mermaid.min.js, under the same nonce. Where: vscode/media/views.js drawDiagrams (and its window.mermaid early return), vscode/src/views.ts attach() chat script tags, vscode/media/views.css .diagram rules only if Pele's SVG needs sizing
+- touches: vscode/media/views.js, vscode/src/views.ts, vscode/media/views.css
+- acceptance: In the Extension Development Host chat: (1) a flowchart TD block and a graph LR block (also one with %%{init}%% first) draw through Pele, with the same nodes and edges as the source; (2) a sequenceDiagram block still draws through Mermaid; (3) with Pele made to throw, the flowchart draws through Mermaid; with both made to throw, it shows as code; (4) a label A["<img src=x onerror=alert(1)>"] shows the literal text and runs nothing; (5) readable in a light and a dark theme; (6) the sidebar loads no Pele or Mermaid script; npm test passes
+- depends-on: #0
+
+## Open
+
+## Resolved
