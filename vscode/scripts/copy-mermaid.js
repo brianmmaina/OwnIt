@@ -3,8 +3,15 @@
 const fs = require("fs");
 const path = require("path");
 
-const from = require.resolve("mermaid/dist/mermaid.min.js");
-const to = path.join(__dirname, "..", "media", "mermaid.min.js");
-if (!fs.existsSync(to) || fs.statSync(to).mtimeMs < fs.statSync(from).mtimeMs) {
-  fs.copyFileSync(from, to);
+// Pele's browser build (sets the global `pele`) goes there too, for the flowchart viewer.
+const copies = [
+  [require.resolve("mermaid/dist/mermaid.min.js"), "mermaid.min.js"],
+  // pele's exports map hides dist/pele.global.js, so find it next to the main entry.
+  [path.join(path.dirname(require.resolve("pele")), "pele.global.js"), "pele.global.js"],
+];
+for (const [from, name] of copies) {
+  const to = path.join(__dirname, "..", "media", name);
+  if (!fs.existsSync(to) || fs.statSync(to).mtimeMs < fs.statSync(from).mtimeMs) {
+    fs.copyFileSync(from, to);
+  }
 }
