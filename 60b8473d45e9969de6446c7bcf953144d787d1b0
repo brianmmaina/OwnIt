@@ -1,0 +1,22 @@
+[SIGNOFF 60b8473]: human comprehension and risk attestation
+
+Got 10 of 11 quiz and signoff questions right: the exact pin, how Pele reaches the VSIX through media/, flowchart detection, the cache-on-success fallback, the dark-only CSS variables and that HTML labels are stripped, not shown as text. The one first-try miss, that a missing Pele file fails the compile rather than being skipped, is now cleared. Not checked by anyone: the manual Extension Development Host run and an explain test run on either commit.
+
+Signoff-Spec-Version: 1.0
+Signoff-Status: VERIFIED_BY_HUMAN_NO_TRANSCRIPT_DIGEST
+Signoff-Timestamp: 2026-11-19T04:57:29Z
+Signoff-Base-SHA: 222bf96ccf30b208083c39a6c4199b2d8bc3090d
+Signoff-Reviewed-Commit-SHA: 60b8473d45e9969de6446c7bcf953144d787d1b0
+Signoff-Reviewed-Tree-SHA: 41e714f5768988f9a718b114787e24b83d84050b
+Signoff-Harness-ID: claude-code
+Signoff-Conversation-ID: 57e83549-5049-461f-855d-e834cc428eb5
+Signoff-Transcript-Digest: unavailable
+Signoff-Transcript-Bytes: unavailable
+Signoff-Tradeoff: HTML in a flowchart label is stripped by Pele and renders empty, not as the literal text the spec asked for; escaping would break <br/> in normal labels.
+Signoff-Risk: none
+Signoff-Verified-By: bonnie.dido@gmail.com
+Signoff-Agent: harness=claude-code/N/A model=N/A reasoning=N/A interview=standard/software-general/sha256:07e96ff13402
+Explain-Attested-By: bonnie.dido@gmail.com
+Explain-Plan: sha256:ebbe8cfec0c39b086d43cc93f683ddeaca6df048e111d5af4348cbefc254a9a4
+Explain-Commits: 2 reviewed (0 patched, 0 rejected and redone)
+Explain-Interview: passed
