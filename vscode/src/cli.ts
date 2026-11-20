@@ -82,7 +82,7 @@ export type Status = {
 };
 export type Show = {
   replaces?: { commit: string; reason: string | null; note: string } | null;
-  tests_run?: { ran?: boolean; passed: boolean; exit_code: number | null; command: string | null; tail: string; seconds: number; t: string; reused?: boolean; scope?: string[] } | null;
+  tests_run?: { ran?: boolean; passed: boolean; exit_code: number | null; command: string | null; tail: string; seconds: number; t: string; reused?: boolean; scope?: string[]; skipped?: boolean; touched?: boolean } | null;
   acceptance?: { verdict: "met" | "not met" | "unclear"; text: string } | null;
   commit: string;
   parent: string;

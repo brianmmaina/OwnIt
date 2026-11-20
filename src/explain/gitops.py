@@ -31,8 +31,21 @@ class GitRepo:
         return self.git(*args).stdout.strip()
 
 
+_ROOTS: dict[str, str] = {}
+_COMMON_DIRS: dict[str, str] = {}
+# Both answers depend only on the folder, so each process asks git once per folder. On Windows every git process
+# costs about 0.1 s, and these two lookups were a third of all git calls (`explain next --wait` repeats them).
+
+
 def repo_root(cwd: str | None = None) -> str:
     """Repository root of the working directory (`git rev-parse --show-toplevel`)."""
+    key = os.path.realpath(cwd or os.getcwd())
+    if key not in _ROOTS:
+        _ROOTS[key] = _repo_root(key)
+    return _ROOTS[key]
+
+
+def _repo_root(cwd: str) -> str:
     try:
         proc = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"], cwd=cwd or os.getcwd(), capture_output=True, text=True
@@ -69,4 +82,7 @@ def push_notes(repo: GitRepo, remote: str = "origin", ref: str = NOTES_REF,
 
 def git_common_dir(repo: GitRepo) -> str:
     """Absolute git common dir, shared by every linked worktree (the shared dir lives here)."""
-    return os.path.abspath(os.path.join(repo.path, repo.out("rev-parse", "--git-common-dir")))
+    key = os.path.realpath(repo.path)
+    if key not in _COMMON_DIRS:
+        _COMMON_DIRS[key] = os.path.abspath(os.path.join(repo.path, repo.out("rev-parse", "--git-common-dir")))
+    return _COMMON_DIRS[key]

@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" xmlns:c2pa="http://c2pa.org/manifest">
-  <rect x="1.6" y="1.6" width="20.8" height="20.8" rx="7.5" pathLength="100" stroke-dasharray="80 6 14 0"/>
-  <rect x="4.6" y="4.6" width="14.8" height="14.8" rx="5.2" pathLength="100" stroke-dasharray="40 7 53 0" stroke-dashoffset="-20"/>
-  <path d="M12 4.6v2.9"/>
-  <path d="M9.6 12.3a2.4 2.4 0 1 1 4.8 0c0 1-.7 1.5-1 2.2v.8h-2.8v-.8c-.3-.7-1-1.2-1-2.2Z" fill="currentColor" stroke-width="0.5"/>
-  <path d="M12 7.5v2.4" stroke-width="0.9"/>
-  <path d="M10.9 16.6h2.2" stroke-width="0.9"/>
-</svg>

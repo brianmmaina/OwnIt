@@ -21,6 +21,12 @@ def _isolated_env(monkeypatch):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
+    # The test identity for every scratch repo, without three `git config` calls per repo (git 2.31+).
+    for i, (key, value) in enumerate((("user.email", "tester@example.com"), ("user.name", "Tester"),
+                                      ("commit.gpgsign", "false"))):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{i}", key)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{i}", value)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "3")
 
 
 @pytest.fixture

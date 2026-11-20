@@ -61,12 +61,14 @@ def shared_dir(repo: GitRepo, feature: str) -> str:
 def refs(repo: GitRepo, feature: str) -> dict:
     """{"b": sha, "a": sha}; EXIT_USAGE when the feature was never started."""
     names = {"b": f"refs/heads/{branch_b(feature)}", "a": f"refs/heads/{branch_a(feature)}"}
+    # One git call for both branches (for-each-ref takes exact names; a missing one is just absent).
+    found = dict(line.split(" ", 1)[::-1] for line in
+                 repo.out("for-each-ref", "--format=%(objectname) %(refname)", *names.values()).splitlines())
     out = {}
     for key, ref in names.items():
-        proc = repo.git("rev-parse", "--verify", "-q", ref, check=False)
-        if proc.returncode != 0:
+        if ref not in found:
             raise ExplainError(EXIT_USAGE, f"no feature {feature!r} ({ref} is missing); run explain start {feature}")
-        out[key] = proc.stdout.strip()
+        out[key] = found[ref]
     return out
 
 

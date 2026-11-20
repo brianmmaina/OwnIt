@@ -144,7 +144,7 @@ def test_explain_test_runs_at_the_commit_in_a_scratch_copy(repo):  # noqa: F811
     assert run("status", "--feature", "tags")["pending"][0]["tests_run"] is None
 
 
-def test_test_command_is_guessed_from_the_commit(tmp_path):
+def test_test_command_is_guessed_from_the_commit(tmp_path, monkeypatch):
     from explain import testing
     from helpers import init_repo
 
@@ -168,7 +168,10 @@ def test_test_command_is_guessed_from_the_commit(tmp_path):
     git(root, "rm", "-q", "go.mod")
     assert guess({"Cargo.toml": "[package]"}) == "cargo test"
     git(root, "rm", "-q", "Cargo.toml")
+    monkeypatch.setattr(testing, "_has_xdist", lambda python: False)
     assert guess({"conftest.py": ""}).endswith('" -m pytest -q')
+    monkeypatch.setattr(testing, "_has_xdist", lambda python: True)  # pytest-xdist installed: every core
+    assert guess({"conftest.py": "# again"}).endswith('" -m pytest -q -n auto')
     venv = root / ".venv" / ("Scripts" if os.name == "nt" else "bin")
     venv.mkdir(parents=True)
     (venv / ("python.exe" if os.name == "nt" else "python")).write_text("")

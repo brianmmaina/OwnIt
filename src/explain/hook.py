@@ -14,20 +14,21 @@ PreToolUse reads the hook's JSON on stdin and answers with a decision, or nothin
 
 The other events only track the coder for the panel: a Notification that is a
 permission prompt writes coder.json in the shared dir (the idle "waiting for
-your input" reminder does not: a coder waiting for review is normal); PostToolUse, UserPromptSubmit and Stop (it is moving again) remove it.
+your input" reminder does not: a coder waiting for review is normal); the next PreToolUse, UserPromptSubmit and Stop (it is moving again) remove it,
+and so does PostToolUse in repositories set up before init stopped installing it.
 Stop also writes coder-idle (the coder ended its turn, e.g. after `explain next` said "waiting"), so the panel can
 restart it once there is work; PreToolUse and UserPromptSubmit remove that.
 
 Any error allows the call: a broken hook must not stop the engineer's session.
 """
 
+import functools
 import json
 import os
 import re
 
 from explain import lock, scoping, state
 from explain.errors import utc_now
-from explain.gitops import GitRepo
 
 HUMAN_ONLY = re.compile(r"\bexplain\s+(verdict|attest|discard|allow|seed|profile\s+--set)\b")
 READS_SCOPING = re.compile(r"\bexplain\s+next\b")
@@ -50,13 +51,25 @@ def _deny(reason: str) -> dict:
 TRACKED = ("PreToolUse", "Notification", "PostToolUse", "UserPromptSubmit", "Stop")
 
 
+@functools.lru_cache(maxsize=None)
 def _coder_shared(cwd: str) -> str | None:
-    """The feature's shared dir if `cwd` is the coder's worktree (branch explain-work/<f>), else None."""
-    repo = GitRepo(cwd)
-    branch = repo.git("rev-parse", "--abbrev-ref", "HEAD", check=False).stdout.strip()
-    if not branch.startswith("explain-work/"):
-        return None
-    return state.shared_dir(repo, branch.removeprefix("explain-work/"))
+    """The feature's shared dir if `cwd` is in the coder's worktree, else None.
+
+    Read from the path alone, with no git call: the coder runs in <git common dir>/explain/<feature>/work (or a folder
+    inside it). The hook runs on every tool call, and on Windows each git process costs about 0.1 s. Cached, so one
+    hook call (track, then decide) works it out once."""
+    path = os.path.realpath(cwd)
+    while True:
+        parent, name = os.path.split(path)
+        if name == state.WORKTREE_DIR:
+            explain_dir, feature = os.path.split(parent)
+            git_dir, explain = os.path.split(explain_dir)
+            if (explain == "explain" and state.FEATURE_RE.match(feature)
+                    and os.path.isfile(os.path.join(git_dir, "HEAD"))):
+                return parent
+        if parent == path:
+            return None
+        path = parent
 
 
 def track(payload: dict) -> None:
@@ -79,6 +92,8 @@ def track(payload: dict) -> None:
             tool_input = payload.get("tool_input") or {}
             lock.write_atomic(last, json.dumps({"tool": payload.get("tool_name"),
                                                 "command": tool_input.get("command")}))
+            if os.path.exists(path):
+                os.remove(path)  # it is moving again: init no longer installs PostToolUse, which used to clear this
             return
         if event == "Notification":
             if not _asks_permission(payload):

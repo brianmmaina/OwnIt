@@ -26,8 +26,13 @@ tests/tree-<tree>.json, keyed by the tree `explain commit` will record. When the
 `explain test <sha>` and that commit's tree already passed there, the result is reused (`reused: true`) instead
 of running the suite a second time. A different tree, a failure or a run that could not start is never reused.
 `scope` lists the paths a narrowed run tested; it is absent for the whole suite.
+
+`explain test <sha> --touched` is the review's run: the explain agent only reads the commit (a brief check), and
+the panel runs this while the engineer reviews it. Only the test files for the files the commit touched run (see
+touched_tests); with none, nothing runs and the record has `skipped: true`.
 """
 
+import importlib.util
 import json
 import os
 import re
@@ -67,6 +72,16 @@ def _python(repo: GitRepo) -> str:
     return sys.executable
 
 
+def _has_xdist(python: str) -> bool:
+    """Whether pytest-xdist is installed for `python`, so the suite can run on all cores (`-n auto`)."""
+    if os.path.realpath(python) == os.path.realpath(sys.executable):
+        return importlib.util.find_spec("xdist.plugin") is not None  # not just a leftover empty xdist folder
+    try:
+        return subprocess.run([python, "-c", "import xdist.plugin"], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def command_for(repo: GitRepo, sha: str, config: dict) -> str | None:
     """The configured test command, else one guessed from the commit's files, else None."""
     if config.get("test_command"):
@@ -85,7 +100,9 @@ def command_for(repo: GitRepo, sha: str, config: dict) -> str | None:
         return "cargo test"
     pyproject = repo.git("show", f"{sha}:pyproject.toml", check=False)
     if names & set(PYTEST_MARKERS) or (pyproject.returncode == 0 and "pytest" in pyproject.stdout):
-        return f'"{_python(repo)}" -m pytest -q'  # double quotes: both sh and cmd.exe read them
+        python = _python(repo)
+        parallel = " -n auto" if _has_xdist(python) else ""  # the whole suite on every core: minutes become seconds
+        return f'"{python}" -m pytest -q{parallel}'  # double quotes: both sh and cmd.exe read them
     return None
 
 
@@ -121,6 +138,68 @@ def run(repo: GitRepo, feature: str, sha: str, config: dict) -> dict:
     return {"commit": sha, **record}
 
 
+def touched_tests(repo: GitRepo, sha: str) -> list[str]:
+    """The test files for what `sha` changed, as they are at `sha`: the tests it changed, the test file named after
+    each changed module (`src/x/state.py` -> `test_state.py` / `state_test.py`, or `state.test.ts` / `.spec.js`),
+    and the tests that call a function it changed. Empty when nothing it touched has a test."""
+    from explain import impact  # impact imports this module
+
+    present = set(repo.out("ls-tree", "-r", "--name-only", sha).splitlines())
+    found = impact.show_tests(repo, sha)
+    names = {}
+    for path in filter(_test_module, present):
+        names.setdefault(path.rsplit("/", 1)[-1], []).append(path)
+    for path in found["files"]:
+        name = path.rsplit("/", 1)[-1]
+        stem, _, ext = name.rpartition(".")
+        if not stem or impact.is_test(path):
+            continue
+        for candidate in (f"test_{stem}.py", f"{stem}_test.py") if ext == "py" else (
+                f"{stem}.test.{ext}", f"{stem}.spec.{ext}"):
+            found["tests"].extend(names.get(candidate, []))
+    return sorted(p for p in set(found["tests"]) if p in present and _test_module(p))
+
+
+def _test_module(path: str) -> bool:
+    """A file a test runner collects (not a helper or conftest.py next to the tests)."""
+    return bool(re.search(r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.[cm]?[jt]sx?)$", path))
+
+
+def run_touched(repo: GitRepo, feature: str, sha: str, config: dict) -> dict:
+    """`explain test <sha> --touched`: the review's run, only the test files for what the commit touched (see
+    touched_tests). A passing `--here` run on the same tree that covered them is reused; with no such tests the
+    record says so (`skipped`) instead of running anything. Other test runners cannot be narrowed: they run whole,
+    and only when a test file exists for the touched files."""
+    sha = commits.full_sha(repo, sha)
+    base = command_for(repo, sha, config)
+    paths = touched_tests(repo, sha)
+    if base and paths and "pytest" not in base:
+        command = base
+    elif base and paths:
+        command = base + " " + " ".join(f'"{p}"' for p in paths)
+    else:
+        command = None
+    earlier = lock.read_json(_tree_path(repo, feature, repo.out("rev-parse", f"{sha}^{{tree}}")))
+    covered = earlier and earlier.get("ran") and earlier.get("passed") and earlier.get("base_command") == base and (
+        "scope" not in earlier or set(paths) <= set(earlier["scope"]))
+    if not base or not paths:
+        record = {"ran": False, "passed": False, "skipped": bool(base), "exit_code": None, "command": None,
+                  "tail": "No test covers the files this commit touched." if base else NO_COMMAND,
+                  "seconds": 0, "t": utc_now()}
+    elif covered:
+        record = {**earlier, "reused": True, "t": utc_now()}  # the coder ran them on this exact tree
+    else:
+        timeout = int(config.get("test_timeout") or 300)
+        start = time.monotonic()
+        exit_code, output = _run_in_scratch(repo, sha, command, timeout)
+        record = _record(command, exit_code, output, start)
+    if "pytest" in (base or "") and paths:
+        record["scope"] = paths
+    record["touched"] = True
+    _save(repo, feature, _path(repo, feature, sha), record)
+    return {"commit": sha, **record}
+
+
 def worktree_tree(work: GitRepo) -> str:
     """The tree `explain commit` would record for A's worktree right now (`add -A` into a scratch index)."""
     index = os.path.abspath(os.path.join(work.path, work.out("rev-parse", "--git-path", "index")))
@@ -148,7 +227,10 @@ def run_here(repo: GitRepo, feature: str, config: dict, paths: list[str]) -> dic
     base = command_for(repo, head, config)
     command = base
     if base and paths and "pytest" in base:
-        command = base + " " + " ".join(f'"{p}"' for p in paths)
+        # Only named tests (file::test): one process is faster than starting a worker per core (-n 0 overrides
+        # -n auto). Whole files keep -n auto: one end-to-end file (tests/test_flow.py) runs for minutes on one core.
+        single = " -n auto" in base and all("::" in p for p in paths)
+        command = base + (" -n 0" if single else "") + " " + " ".join(f'"{p}"' for p in paths)
     timeout = int(config.get("test_timeout") or 300)
     start = time.monotonic()
     exit_code, output = (None, NO_COMMAND)

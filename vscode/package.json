@@ -31,7 +31,7 @@
         {
           "id": "explain",
           "title": "Explain",
-          "icon": "media/explain.svg"
+          "icon": "media/icon.svg"
         }
       ]
     },
@@ -90,6 +90,16 @@
         "title": "Restart the Explainer",
         "category": "Explain",
         "icon": "$(debug-restart)"
+      },
+      {
+        "command": "explain.explainAgain",
+        "title": "Write Missing Commit Explanations",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.stopChat",
+        "title": "Stop the Chat's Reply",
+        "category": "Explain"
       },
       {
         "command": "explain.refresh",

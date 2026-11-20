@@ -117,6 +117,8 @@ def build_parser() -> argparse.ArgumentParser:
     test_parser.add_argument("sha", nargs="?", help="the commit to test (the explain agent)")
     test_parser.add_argument("--here", nargs="*", metavar="PATH",
                              help="coder: test A's worktree before committing, optionally only these test files")
+    test_parser.add_argument("--touched", action="store_true",
+                             help="review: only the test files for the files the commit touched")
     command("steer").add_argument("text")
     command("init", feature=False).add_argument("--commit", action="store_true", help="commit what init wrote")
     command("discard", feature=False).add_argument("name")
@@ -310,15 +312,21 @@ def _show(args):
 def _test(args):
     repo = _repo()
     feature = state.feature_from(repo, args.feature)
+    if args.touched and args.sha is None:
+        raise ExplainError(EXIT_USAGE, "--touched needs a commit")
     if (args.sha is None) == (args.here is None):
         raise ExplainError(EXIT_USAGE, "give a commit, or --here [test files] to test A's worktree")
     if args.here is not None:
         result = testing.run_here(repo, feature, _settings(repo), args.here)
         where = "worktree"
+    elif args.touched:
+        result = testing.run_touched(repo, feature, args.sha, _settings(repo))
+        where = result["commit"][:7] + (" (reused the coder's run on this tree)" if result.get("reused") else "")
     else:
         result = testing.run(repo, feature, args.sha, _settings(repo))
         where = result["commit"][:7] + (" (reused the coder's run on this tree)" if result.get("reused") else "")
-    word = "passed" if result["passed"] else "failed" if result["ran"] else "could not run"
+    word = ("passed" if result["passed"] else "failed" if result["ran"]
+            else "skipped" if result.get("skipped") else "could not run")
     return result, f"{where}: {result['command'] or 'tests'} {word}\n{result['tail']}"
 
 

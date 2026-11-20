@@ -94,6 +94,9 @@ blockquote { margin: 6px 0; padding: 4px 8px; border-left: 3px solid var(--ex-qu
 .composer textarea { flex: 1 1 auto; min-height: 4.5em; max-height: 40vh; overflow-y: auto; resize: none;
   border-radius: 10px; padding: 8px 10px; line-height: 1.4; }
 .composer button { border-radius: 10px; }
+.composer-buttons { display: flex; flex-direction: column; gap: 4px; }
+.composer-buttons [hidden] { display: none; }
+.composer-buttons button { white-space: nowrap; }
 
 /* Coder banner, legend, reject preview, entry progress, fix banner, sticky actions, suggested notes */
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; padding: 6px 8px; border-radius: var(--ex-radius-lg);

@@ -175,6 +175,10 @@ step costs the engineer a review and a quiz, so a step must earn it:
   engineer mentioned. Reusing it is the Ponytail ladder's second rung.
 - Typical sizes: a small change 1 step, a rename or migration 2-3, a new
   feature 3-5. More than 5 needs a reason in the preamble.
+- Keep a step small enough for the coder to start writing at once: a new
+  dependency or build step and a new piece of UI are two kinds of change, so
+  they go in separate steps. A step that would touch more than about 6 files
+  or add more than one new component should be split.
 
 ### Ponytail ladder
 
@@ -204,6 +208,12 @@ You determine everything:
   | `science` | Step involves scientific computation, numerical methods, physical constants, statistical models, or ML inference |
   | `blast-radius` | Step touches more than 5 files or more than 200 lines of executable code |
 
+- **Where to change it**: end each step's `intent` with `Where:` and the
+  functions, classes or sections to change, from your codebase analysis
+  ("Where: views.js drawDiagrams and drawReview; views.css theme block"). The
+  coder starts from these instead of searching the code again, which is most
+  of its time on a step. Name things that exist; for new code, name the file
+  and what it sits next to.
 - **`intent`** and **`acceptance`**: from the engineer's own words, sharpened
   by the risks you listed. Write `acceptance` as something a test or a run can
   check ("a C- in IR 271 leaves ir-core-271 unsatisfied"), not a feeling.
@@ -216,7 +226,7 @@ You determine everything:
 Optional free-text preamble (ignored by parser).
 
 ## #0 <step title>
-- intent: one line, why this step exists
+- intent: one line, why this step exists. Where: module.function, other.Class
 - touches: path/a.py, path/b.py
 - acceptance: one line, how a reviewer knows it works
 - depends-on: #0, #1

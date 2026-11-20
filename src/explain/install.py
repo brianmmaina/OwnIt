@@ -36,7 +36,6 @@ HOOK = {"matcher": "*", "hooks": [{"type": "command", "command": "explain hook"}
 # PreToolUse decides; the others only tell the panel when the coder waits on the engineer (explain.hook.track).
 HOOK_EVENTS = {
     "PreToolUse": HOOK,
-    "PostToolUse": HOOK,
     "Notification": HOOK,
     "UserPromptSubmit": {"hooks": HOOK["hooks"]},
     "Stop": {"hooks": HOOK["hooks"]},
@@ -133,6 +132,13 @@ def run_init(repo_root: Path) -> list[Path]:
     except ValueError as exc:
         raise ExplainError(EXIT_USAGE, f"{settings_path} is not valid JSON ({exc}); fix it, then re-run") from None
     before = json.dumps(settings, sort_keys=True)
+    # Older versions also ran the hook after every tool call. That doubled its cost per call for nothing the next
+    # PreToolUse does not do too, so a re-run of init takes Explain's own entry out again (anyone else's stays).
+    after = settings.get("hooks", {}).get("PostToolUse")
+    if isinstance(after, list) and HOOK in after:
+        after.remove(HOOK)
+        if not after:
+            del settings["hooks"]["PostToolUse"]
     for event, entry in HOOK_EVENTS.items():
         hooks = settings.setdefault("hooks", {}).setdefault(event, [])
         if entry not in hooks:

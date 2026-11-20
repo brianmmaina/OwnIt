@@ -309,6 +309,28 @@ def test_the_review_reuses_the_coders_test_run_on_the_same_tree(repo):
     assert not run("test", sha2, "--feature", "tags").get("reused")
 
 
+def test_the_review_runs_only_the_tests_for_the_touched_files(repo):
+    """`explain test <sha> --touched`: the test file of each changed module runs; a commit with none skips."""
+    sha = code_step(repo, 0)["commit"]  # notes/model.py and tests/test_model.py
+    touched = run("test", sha, "--touched", "--feature", "tags")
+    assert touched["passed"] and touched["touched"], touched["tail"]
+    assert touched["scope"] == ["tests/test_model.py"] and "tests/test_model.py" in touched["command"]
+    assert run("show", sha, "--feature", "tags")["tests_run"]["scope"] == ["tests/test_model.py"]
+    (work(repo) / "NOTES.txt").write_text("no code\n", encoding="utf-8")
+    plain = run("commit", "1", "-m", "a note", "--feature", "tags")["commit"]
+    skipped = run("test", plain, "--touched", "--feature", "tags")
+    assert skipped["skipped"] and not skipped["ran"] and skipped["command"] is None
+
+
+def test_the_touched_run_reuses_a_coder_run_that_covered_it(repo):
+    (work(repo) / "notes").mkdir(exist_ok=True)
+    shutil.copytree(FIXTURES / "steps" / "0", work(repo), dirs_exist_ok=True)
+    here = run("test", "--here", "tests/test_model.py", "tests/test_store.py", "--feature", "tags")
+    assert here["passed"], here["tail"]
+    sha = run("commit", "0", "-m", "step 0", "--feature", "tags")["commit"]
+    assert run("test", sha, "--touched", "--feature", "tags")["reused"]
+
+
 def test_a_failed_or_narrowed_run_is_recorded_as_such(repo):
     (repo / ".explain" / "config.json").write_text(json.dumps(
         {"integration_branch": "main", "max_unverified": 2, "require_quiz": False,

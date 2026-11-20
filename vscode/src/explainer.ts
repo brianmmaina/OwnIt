@@ -80,6 +80,9 @@ export class Explainer {
   private drafted = new vscode.EventEmitter<void>();
   readonly onDidDraft = this.drafted.event;
   private draftTimer?: NodeJS.Timeout;
+  private stopping = false; // the Stop button was pressed: the turn's "error_during_execution" result is expected
+  private cwd = "";
+  private about = "";
 
   constructor(
     private readonly state: vscode.Memento,
@@ -118,6 +121,8 @@ export class Explainer {
     this.stop();
     this.feature = feature;
     this.role = role;
+    this.cwd = cwd;
+    this.about = about;
     this.messages.length = 0;
     const session = this.state.get<string>(this.key("session"));
     if (session) {
@@ -174,7 +179,32 @@ export class Explainer {
     this.proc = undefined;
     this.waiting.splice(0).forEach((turn) => turn.resolve(""));
     this.draft = "";
+    this.stopping = false;
     proc?.kill();
+  }
+
+  /** The chat's Stop button: ends the turn now running. Claude Code is asked to interrupt it (as the Agent SDK does);
+   * if the turn has not ended a few seconds later, the session is restarted and resumed, so the chat keeps its
+   * history and the next message starts a new turn. */
+  interrupt(): void {
+    const proc = this.proc;
+    const turn = this.waiting[0];
+    if (!proc?.stdin || !turn || !this.feature) {
+      return;
+    }
+    const request = { type: "control_request", request_id: `stop-${Date.now()}`, request: { subtype: "interrupt" } };
+    proc.stdin.write(JSON.stringify(request) + "\n");
+    this.stopping = true;
+    this.draft = "";
+    this.push({ role: "info", text: "Stopped." });
+    setTimeout(() => {
+      if (this.proc === proc && this.waiting[0] === turn) {
+        this.log.appendLine("interrupt: no answer, restarting the session");
+        const { feature, cwd, role, about } = this;
+        this.stop(); // resolves the waiting turns with ""
+        this.start(feature!, cwd, role, about);
+      }
+    }, 4000);
   }
 
   /** Forget the saved session so the next start begins fresh. */
@@ -255,6 +285,10 @@ export class Explainer {
         continue;
       }
       const parsed = parseEvent(event);
+      if (parsed.result !== undefined && this.stopping) {
+        this.stopping = false;
+        parsed.messages = parsed.messages.filter((m) => m.role !== "error"); // stopped, not failed
+      }
       trackProgress(this.progress, event);
       if (parsed.session && this.feature) {
         this.state.update(this.key("session"), parsed.session);

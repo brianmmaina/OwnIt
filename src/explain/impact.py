@@ -175,6 +175,16 @@ def _plan(repo: GitRepo, feature: str, step_number: int | None, files: list[dict
     }
 
 
+def show_tests(repo: GitRepo, sha: str) -> dict:
+    """The files `sha` changed (not deleted) and the tests among them or calling a function it changed."""
+    sha = commits.full_sha(repo, sha)
+    parent = repo.out("rev-parse", f"{sha}^")
+    files = _files(repo, parent, sha)
+    used_by = [use for s in _symbols(repo, parent, sha, files) for use in _uses(repo, sha, s)]
+    kept = [f["path"] for f in files if f["status"] != "deleted"]
+    return {"files": kept, "tests": [p for p in kept if is_test(p)] + [u["file"] for u in used_by if is_test(u["file"])]}
+
+
 def show(repo: GitRepo, feature: str, sha: str) -> dict:
     sha = commits.full_sha(repo, sha)
     parent = repo.out("rev-parse", f"{sha}^")

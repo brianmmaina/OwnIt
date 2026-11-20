@@ -22,6 +22,15 @@ let status: c.Status | undefined;
 let selected: string | undefined; // the commit the Review view shows; undefined = the next to review
 let shown: { key: string; show: c.Show; html: string; brief: string } | undefined;
 let lastPoke = "";
+const WRITER_TRIES = 3;
+const writerTries = new Map<string, number>(); // unexplained commits (joined) -> times the writer was asked
+let writerStarts = 0; // times pokeWriter (re)started the writer since the last success
+let writerStarting = false;
+let writerMark = 0; // writer.messages.length at the last poke: where to look for its failure
+let outLog: { appendLine(text: string): void } | undefined; // the Explain output channel
+let testingSha: string | undefined; // the commit whose touched-file tests are running now
+const testsStarted = new Set<string>(); // commits whose touched-file tests this window already ran
+let writerProblem = ""; // why the writer could not explain, shown in the Review summary in place of the spinner
 let lastWake = ""; // the state wakeCoder last looked at
 let interviewDue = false; // every commit was just approved; start the interview once the explainer is free
 let openNext = false;
@@ -332,6 +341,9 @@ async function postReview(): Promise<void> {
     const lead = show.explanation ? briefOf(show.explanation, you().summaryStyle) : "";
     shown = { key, show, html, brief: lead ? await render(lead) : "" };
   }
+  if (!shown.show.tests_run && row.verdict === null) {
+    testTouched(status.feature, sha); // the engineer is looking at it: test what it touched before they approve
+  }
   const waiting = status.pending.filter((r) => r.verdict === null);
   const later = status.pending.slice(status.pending.findIndex((r) => r.commit === sha) + 1);
   reviewView.post({
@@ -351,6 +363,8 @@ async function postReview(): Promise<void> {
     quizzing: quizzing?.sha === sha,
     quizRounds: quizzing?.sha === sha ? await liveRounds(sha) : undefined,
     quizQuestions: shown.show.quiz_questions,
+    writer: row.explained ? undefined : { problem: writerProblem, busy: writer.busy, running: writer.running },
+    testing: testingSha === sha,
   });
   if (openNext) {
     openNext = false;
@@ -941,7 +955,90 @@ async function wakeCoder(feature: string): Promise<void> {
   }
 }
 
+/** Keeps the background writer explaining new commits: starts it again if it exited, asks it again (up to
+ * WRITER_TRIES times) when a turn ends with commits still unexplained, and records why it failed for the Review panel. */
+function pokeWriter(feature: string): void {
+  const unexplained = status?.pending.filter((row) => !row.explained).map((row) => row.commit) ?? [];
+  if (!unexplained.length) {
+    writerProblem = "";
+    writerTries.clear();
+    writerStarts = 0;
+    return;
+  }
+  if (!writer.running || writer.feature !== feature) {
+    // Not started yet, or it exited (a crash, a window reload): its first turn explains whatever is pending.
+    if (writerStarts >= WRITER_TRIES) {
+      writerProblem ||= lastWriterError() || "the background explainer keeps stopping";
+    } else if (!writerStarting) {
+      writerStarting = true;
+      void c.seeded(feature).then((seeded) => {
+        if (seeded && (!writer.running || writer.feature !== feature)) {
+          writerStarts++;
+          writer.start(feature, c.root(), "writer", aboutEngineer());
+        }
+      }).catch(() => undefined).finally(() => { writerStarting = false; });
+    }
+    return;
+  }
+  const key = unexplained.join(",");
+  if (writer.busy || key === lastPoke) {
+    return;
+  }
+  const tries = writerTries.get(key) ?? 0;
+  if (tries >= WRITER_TRIES) {
+    writerProblem ||= lastWriterError() || "the explainer ended its turn without saving the explanation";
+    return;
+  }
+  writerTries.set(key, tries + 1);
+  lastPoke = key;
+  writerMark = writer.messages.length;
+  outLog?.appendLine(`writer: explaining ${unexplained.map((s) => s.slice(0, 7)).join(", ")} (try ${tries + 1})`);
+  void writer.send("New commits to explain.", { hidden: true, quiet: true, label: "Explaining new commits…" })
+    .then(() => { lastPoke = ""; }); // the next status check asks again if any are still unexplained
+}
+
+/** The last error or failed tool call in the writer's log since the last poke, for the Review panel. */
+function lastWriterError(): string {
+  const bad = writer.messages.slice(writerMark).reverse().find((m) => m.role === "error" ||
+    (m.role === "tool" && /^(blocked|failed)/.test(m.text)) || (m.role === "info" && /stopped \(exit/.test(m.text)));
+  return bad ? bad.text.slice(0, 300) : "";
+}
+
+/** The review's tests: once the engineer opens a commit, `explain test --touched` runs the test files for the
+ * files it touched (the explainer only reads the commit, so its explanation comes fast). One run at a time; the
+ * Review chip shows the result when it lands. */
+function testTouched(feature: string, sha: string): void {
+  if (testingSha || testsStarted.has(sha)) {
+    return;
+  }
+  testsStarted.add(sha);
+  testingSha = sha;
+  outLog?.appendLine(`tests: running the tests for the files ${sha.slice(0, 7)} touched`);
+  void c.cli(["test", sha, "--touched", "--feature", feature])
+    .catch((err) => outLog?.appendLine(`tests: ${sha.slice(0, 7)}: ${err.message}`))
+    .finally(() => {
+      testingSha = undefined;
+      if (shown?.show.commit === sha) {
+        shown = undefined; // re-read it: tests_run changed
+      }
+      void postReview();
+    });
+}
+
+/** Review's "Try again": forget the failures and ask the writer again. */
+function explainAgain(): void {
+  writerProblem = "";
+  writerTries.clear();
+  writerStarts = 0;
+  lastPoke = "";
+  if (status) {
+    pokeWriter(status.feature);
+  }
+  void postReview();
+}
+
 function automate(feature: string): void {
+  pokeWriter(feature); // the writer does not need the chat's explainer: it runs even while grill-me or a General chat is open
   if (!status || !explainer.running || explainer.feature !== feature) {
     return;
   }
@@ -955,12 +1052,6 @@ function automate(feature: string): void {
     interviewDue = false;
   }
   wasDone = status.done;
-  const unexplained = status.pending.filter((row) => !row.explained).map((row) => row.commit);
-  const key = unexplained.join(",");
-  if (unexplained.length && key !== lastPoke && writer.running && !writer.busy) {
-    lastPoke = key;
-    writer.send("New commits to explain.", { hidden: true, quiet: true, label: "Explaining new commits…" });
-  }
   // While the engineer reads an explained commit, the quizzer writes its quiz round, so Approve shows it at once.
   const toPrepare = status.pending.find((row) => row.explained && row.verdict === null && !row.quiz &&
     !prepared.has(row.commit) && row.commit !== preparing && row.commit !== quizzing?.sha);
@@ -1175,6 +1266,9 @@ async function selectFeature(feature: string): Promise<void> {
   selected = undefined;
   shown = undefined;
   lastPoke = "";
+  writerTries.clear();
+  writerProblem = "";
+  writerStarts = 0;
   wasDone = undefined;
   interviewDue = false;
   await context.workspaceState.update(`explain.walked.${feature}`, []);
@@ -1258,6 +1352,11 @@ async function attest(): Promise<void> {
 }
 
 async function onMessage(message: any): Promise<void> {
+  if (message.type === "stop") {
+    // The chat's Stop button: ends the reply the agent on screen is writing.
+    (viewing.kind === "general" ? general : explainer).interrupt();
+    return;
+  }
   if (message.type === "send" && viewing.kind === "live" && !explainer.feature &&
       !(await c.currentFeature(context.workspaceState).catch(() => undefined))) {
     await onChatList({ type: "newChat" }); // no feature yet: the message starts a General chat
@@ -1493,6 +1592,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     append: (text: string) => { remember(text); channel.append(text); },
     appendLine: (text: string) => { remember(text); channel.appendLine(text); },
   };
+  outLog = log;
   explainer = new Explainer(ctx.workspaceState, log);
   writer = new Explainer(ctx.workspaceState, log);
   quizzer = new Explainer(ctx.workspaceState, log);
@@ -1587,11 +1687,16 @@ export function activate(ctx: vscode.ExtensionContext): void {
     quizzer.reset();
     prepared.clear();
     lastPoke = "";
+    writerTries.clear();
+    writerProblem = "";
+    writerStarts = 0;
     lastPresented = undefined;
     await context.workspaceState.update(`explain.walked.${await requireFeature()}`, []); // walk the current one again
     await startExplainer(await requireFeature());
   });
   command("refresh", async () => undefined);
+  command("explainAgain", async () => explainAgain());
+  command("stopChat", async () => (viewing.kind === "general" ? general : explainer).interrupt());
 
   command("openPlan", async () => {
     const file = path.join(await c.sharedDir(await requireFeature()), "scoping.md");

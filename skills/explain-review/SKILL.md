@@ -75,16 +75,15 @@ still works as a hand-written multiple-choice card, but the quiz never uses it.
      `<git common dir>/explain/<feature>/scoping.md` (the Plan section; the
      dir is what `git rev-parse --git-common-dir` prints) and, if `resolves`
      is set, the entry it answers there.
-   - Run the tests at that commit: `explain test <commit> --feature <feature> --json`.
-     It runs the project's test command in a scratch copy of the commit and
-     reports `ran`, `passed`, `exit_code` and the last lines of output. Cite the
-     result; never claim tests pass that you did not run. `"reused": true` means
-     the coder already ran them on this exact code, so they did not run again;
-     `scope` then lists the only test files that ran (no `scope`: the whole
-     suite). Say "the step's tests passed" for a scoped run, never "all tests". When `ran` is false
-     the tests could not run at all (no test command, a missing tool or
-     package): say so and why, from the output, and never call it a failure of
-     the commit. The engineer can set the command in Explain Settings.
+   - Do not run the tests: this is a brief check, so the engineer gets the
+     explanation fast. The panel runs the tests for the files this commit
+     touched while the engineer reviews it (`explain test <commit> --touched`,
+     only test files that exist for those files). If `explain show` already
+     has `tests_run`, cite it: `scope` lists the test files that ran (no
+     `scope`: the whole suite), so say "the tests for these files passed",
+     never "all tests"; `"skipped": true` means no test covers these files,
+     so say that. With no `tests_run`, say the tests run when they review;
+     never claim tests pass that did not run.
    - Write the explanation in this shape:
      - an overview: what changed and why, behavior before and after;
      - detail citing `file:line`;
@@ -95,7 +94,7 @@ still works as a hand-written multiple-choice card, but the quiz never uses it.
        `progress.skipped`);
      - `## Acceptance`: starting with exactly `Met`, `Not met` or `Unclear`,
        then one or two sentences on the step's `acceptance` line, backed by the
-       test result. The panel shows the first word as a chip;
+       code you read (and `tests_run` if there is one). The panel shows the first word as a chip;
      - `## What could break`: one short paragraph, reasoning from `used_by`
        and the tests: callers whose behavior changes, cases no test covers;
      - `## Notes`: one line per changed hunk, exactly
@@ -151,7 +150,7 @@ The walkthrough, in at most about 150 words:
 2. Where to look, in reading order: 2 to 4 bullets, each `path:line` and what
    to notice there. `path:line` becomes a link that opens that line.
 3. A `tested` block: the commit message's `Tested:` and `Not tested:` lines and
-   your `explain test` result. If the coder reported none, say so.
+   the `tests_run` result if there is one. If the coder reported none, say so.
 4. A `risk` block: what could break, in one sentence, if anything.
 5. For a medium or large commit only: one `check` block, a question that checks
    they understood the change (a scenario, applied, never a recall of your
@@ -335,7 +334,8 @@ then go to the explainer in the chat, which carries on from step 4.
 - Run each `explain` and `git` command on its own, exactly as written here: no
   pipes, `cd`, `;` or `&&`, and no other programs. Anything else is blocked.
   `--json` output is already readable; read it directly.
-- Run tests only through `explain test <commit>`: it checks out that commit in a
+- If the engineer asks for tests, run them only through
+  `explain test <commit> --touched` (or without `--touched` for the whole suite): it checks out that commit in a
   scratch copy. Your own checkout is the main branch, not the commit.
 
 ## Signoff interview

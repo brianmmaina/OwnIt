@@ -72,6 +72,47 @@ def test_explain_next_passes_and_other_sessions_are_not_stopped(monkeypatch, cap
     assert hook(monkeypatch, capsys, bash("ls", main_checkout)) is None
 
 
+def test_the_hook_finds_the_coder_without_running_git(monkeypatch, capsys, started):
+    work = started / state.WORKTREE_DIR
+    sub = work / "notes"
+    sub.mkdir(exist_ok=True)
+    hook(monkeypatch, capsys, bash("ls", sub))  # remembers scoping.md
+    scoping.add_entry(str(started), "steer", "go", "me@x")
+
+    def no_git(*args, **kwargs):
+        raise AssertionError(f"the hook ran a process: {args}")
+
+    monkeypatch.setattr("subprocess.run", no_git)
+    decision = hook(monkeypatch, capsys, bash("ls", sub))  # from a folder inside the worktree too
+    assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert hook(monkeypatch, capsys, {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": str(sub)}) is None
+
+
+def test_init_takes_out_the_old_after_tool_hook(tmp_path):
+    repo = init_repo(tmp_path / "repo")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+    (repo / ".claude").mkdir()
+    mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "my-linter"}]}
+    old = {"hooks": {"PostToolUse": [install.HOOK, mine], "Stop": []}}
+    (repo / ".claude" / "settings.json").write_text(json.dumps(old))
+    install.run_init(repo)
+    settings = json.loads((repo / ".claude" / "settings.json").read_text())
+    assert settings["hooks"]["PostToolUse"] == [mine]  # only Explain's own entry goes
+    (repo / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"PostToolUse": [install.HOOK]}}))
+    install.run_init(repo)
+    assert "PostToolUse" not in json.loads((repo / ".claude" / "settings.json").read_text())["hooks"]
+
+
+def test_a_permission_banner_clears_on_the_next_tool_call(monkeypatch, capsys, started):
+    work = started / state.WORKTREE_DIR
+    repo = GitRepo(str(started.parents[2]))
+    note = {"hook_event_name": "Notification", "message": "Claude needs your permission to use Bash", "cwd": str(work)}
+    hook(monkeypatch, capsys, note)
+    assert state.coder_waiting(repo, "tags") is not None
+    hook(monkeypatch, capsys, {"hook_event_name": "PreToolUse", **bash("ls", work)})
+    assert state.coder_waiting(repo, "tags") is None
+
+
 def test_init_writes_and_merges(tmp_path):
     repo = init_repo(tmp_path / "repo")
     git(repo, "commit", "-q", "--allow-empty", "-m", "base")

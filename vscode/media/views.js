@@ -7,6 +7,14 @@
   const app = document.getElementById("app");
   const post = (message) => vscode.postMessage(message);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+  // Review's Summary while the commit has no explanation: the writer is on it, is starting, or failed (and why).
+  const summaryWait = (w) => {
+    if (w && w.problem) {
+      return `<p class="small"><span class="tag red">not written</span> The explainer could not write this explanation: ${esc(w.problem)} · <a href="#" class="explain-again">Try again</a></p>`;
+    }
+    const what = w && !w.running ? "Starting the explainer…" : "The explainer is writing this explanation…";
+    return `<p class="muted small"><span class="spinner" aria-hidden="true"></span> ${what}</p>`;
+  };
   const short = (sha) => (sha || "").slice(0, 7);
   // [data-cmd] links and buttons run that explain.<name> command.
   const commands = (root) => root.querySelectorAll("[data-cmd]").forEach((el) =>
@@ -606,7 +614,7 @@
         <div class="title">#${show.step ?? "?"} ${esc(show.title || show.subject)}</div>
         <div class="muted" title="${esc(show.subject)}">${short(show.commit)}${show.resolves ? ` · fixes ${esc(show.resolves)}` : ""} · ${verdictLine} · <a href="#" class="walk">walk me through it</a> · <a href="#" class="timeline-link">timeline</a> · <a href="#" class="try" title="Opens a terminal on a separate copy of the code at this commit, to run it or its tests">test this code</a></div>
       </div>
-      ${checks(show)}
+      ${checks(show, state.testing)}
       ${entry ? `<div class="asked"><span class="tag ${entry.kind === "reject" ? "red" : "amber"}">${esc(entry.id)} ${entry.kind}${entry.reason ? ` · ${esc(entry.reason)}` : ""}</span> You asked: ${esc(entry.note)}${show.replaces ? ` · <a href="#" class="compare">compare with the rejected version</a>` : ""}</div>` : ""}
       ${actions}${gate}${isNext ? `<div class="keys muted">A approve · P patch · R reject · J/K files · Enter open</div>` : ""}</div>
       <details open class="review-files"><summary>Files <span class="muted small">${show.files.length - unread} of ${show.files.length} read · <span class="add">+${show.files.reduce((n, f) => n + f.added, 0)}</span> <span class="del">−${show.files.reduce((n, f) => n + f.removed, 0)}</span></span> <a href="#" class="open-all">open all</a></summary>
@@ -616,7 +624,7 @@
       </details>
       <details open class="review-explanation"><summary>Summary</summary>
         ${state.brief ? `<div class="explanation-brief">${state.brief}</div>`
-          : html ? "" : `<p class="muted small"><span class="spinner" aria-hidden="true"></span> The explainer is writing this explanation…</p>`}
+          : html ? "" : summaryWait(state.writer)}
         ${html ? `<details class="full-explanation"><summary class="small">Full explanation</summary><div class="msg explainer explanation-body">${html}</div></details>
           <p class="small"><a href="#" class="show-chat">Open the full explanation in the chat</a></p>` : ""}
       </details>
@@ -640,6 +648,7 @@
     app.querySelector(".timeline-link")?.addEventListener("click", (e) => { e.preventDefault(); showTimeline = true; drawReview(state); });
     app.querySelector(".try")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "tryCode", sha: show.commit }); });
     app.querySelector(".show-chat")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "jumpTo", sha: show.commit }); });
+    app.querySelector(".explain-again")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: "explainAgain" }); });
     app.querySelector(".open-all")?.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); post({ type: "openAll" }); });
     const box = app.querySelector(".note-box");
     const area = box?.querySelector("textarea");
@@ -796,11 +805,14 @@
     ["scope", "out of scope"], ["quality", "quality"], ["other", "other"]];
 
   // Tests run at this commit (explain test) and the explainer's acceptance check, as two chips.
-  function checks(show) {
+  function checks(show, testing) {
     const out = [];
     const t = show.tests_run;
-    if (t) out.push(t.ran === false ? `<span class="tag amber" title="${esc(t.tail)}">tests could not run</span>`
-      : `<span class="tag ${t.passed ? "green" : "red"}" title="${esc(t.command)}\n\n${esc(t.tail)}">${t.scope ? "step tests" : "tests"} ${t.passed ? "passed" : "failed"} (${t.seconds} s${t.reused ? ", in the coder's run" : ""})</span>`);
+    const which = (t && t.touched) ? "tests for these files" : (t && t.scope) ? "step tests" : "tests";
+    if (testing && !t) out.push(`<span class="tag"><span class="spinner" aria-hidden="true"></span> testing the files it touched…</span>`);
+    else if (t && t.skipped) out.push(`<span class="tag" title="${esc(t.tail)}">no tests for these files</span>`);
+    else if (t) out.push(t.ran === false ? `<span class="tag amber" title="${esc(t.tail)}">tests could not run</span>`
+      : `<span class="tag ${t.passed ? "green" : "red"}" title="${esc(t.command)}\n\n${esc(t.tail)}">${which} ${t.passed ? "passed" : "failed"} (${t.seconds} s${t.reused ? ", in the coder's run" : ""})</span>`);
     const a = show.acceptance;
     if (a) out.push(`<span class="tag ${a.verdict === "met" ? "green" : a.verdict === "not met" ? "red" : "amber"}" title="${esc(a.text)}">acceptance ${esc(a.verdict)}</span>`);
     return out.length ? `<div class="checks">${out.join("")}</div>` : "";
@@ -847,7 +859,8 @@
           <button class="secondary small-btn" data-say="Say that more simply.">Simpler</button>
           <button class="secondary small-btn" data-say="Go on.">Go on</button></div>
         <div class="composer"><textarea rows="3" placeholder="Ask, or answer the question"></textarea>
-        <button>Send</button></div></div></div>`;
+        <div class="composer-buttons"><button class="send-btn">Send</button>
+        <button class="secondary stop-btn" title="Stop the reply being written (Esc)" hidden>■ Stop</button></div></div></div></div>`;
       app.querySelector(".rail-toggle").addEventListener("click", () => {
         const shell = app.querySelector(".chat-shell");
         shell.classList.toggle("rail-closed");
@@ -872,9 +885,13 @@
           grow();
         }
       };
-      app.querySelector(".composer button").addEventListener("click", send);
+      app.querySelector(".composer .send-btn").addEventListener("click", send);
+      app.querySelector(".composer .stop-btn").addEventListener("click", () => post({ type: "stop" }));
       chat.area.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !e.shiftKey) {
+        if (e.key === "Escape" && chat.state && chat.state.busy) {
+          e.preventDefault();
+          post({ type: "stop" });
+        } else if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           send();
         }
@@ -923,7 +940,8 @@
     const last = [...chat.log.querySelectorAll(".msg:not(.divider):not(.tool)")].pop();
     chat.log.querySelectorAll(".msg.explainer").forEach((bubble) => cards(bubble, state, !state.readOnly && chat.filter === "all" && bubble === last));
     if (!shown.length && chat.filter !== "all") chat.log.innerHTML = `<p class="muted pad">Nothing here yet.</p>`;
-    chat.activity.innerHTML = !state.running ? "Not running. Send a message to start it."
+    app.querySelector(".composer .stop-btn").hidden = !(state.running && state.busy) || !!state.readOnly;
+    chat.activity.innerHTML = state.readOnly ? "" : !state.running ? "Not running. Send a message to start it."
       : state.busy ? `<span class="spinner" aria-hidden="true"></span>${esc(state.activity || "Thinking…")}${elapsed(state.since)}` : "";
     if (state.draft) drawDraft(state.draft, false);
     else if (state.running && state.busy && !state.messages.some((m) => m.role === "explainer" && !m.quiet)) {
@@ -1223,7 +1241,9 @@
       window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "default" });
       drawDiagrams.ready = true;
     }
-    root.querySelectorAll("code.language-mermaid").forEach((code) => {
+    // A ```mermaid block renders as <pre><code class="language-mermaid">, or, in VS Code builds whose Markdown has
+    // Mermaid built in, as <pre class="mermaid"> (text only, drawn by nobody in a webview): both are drawn here.
+    root.querySelectorAll("code.language-mermaid, pre.mermaid").forEach((code) => {
       const source = code.textContent;
       const box = document.createElement("div");
       box.className = "diagram";
