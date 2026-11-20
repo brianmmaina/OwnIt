@@ -59,6 +59,10 @@ Repeat until `explain next` says `done`:
        `explain next` says `"last": true`, when the step changes something
        many modules use (shared helpers, config, a data format, the CLI's
        arguments), or when you cannot tell which tests cover the change.
+     - **No test of the other language:** a step that changes no Python
+       (only JS/TS/CSS, `package.json`, docs) runs no `explain test` or
+       pytest; test it with the project's own JS commands (`npm run compile`,
+       `npm test`) and write `Not tested: Python suite (no Python changed)`.
      - Projects whose tests are not pytest always run the whole suite.
      - `"passed": false` means fix it and run again. `"ran": false` means the
        tests could not start: read `tail`, then use the project's own test
