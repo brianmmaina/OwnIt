@@ -352,8 +352,8 @@
           <input type="number" class="ahead" min="1" max="10" value="${s.max_unverified}"></label>
       </div>
       <div class="setting">
-        <label class="field"><span class="heading">Quiz questions per commit</span>
-          <span class="muted small">True/false questions in the quiz before each approval, from a single function up to
+        <label class="field"><span class="heading">Pre-flight questions per commit</span>
+          <span class="muted small">True/false questions in the pre-flight check before each approval, from a single function up to
             the whole commit (3 to 10). 80% or more passes.</span>
           <input type="number" class="quiz-questions" min="3" max="10" value="${s.quiz_questions ?? 5}"></label>
       </div>
@@ -394,7 +394,7 @@
         <div class="heading">Claude Code</div>
         <label class="field"><span class="muted small">Coder model</span><select class="coder-model">${modelOptions(state.agent.coderModel)}</select></label>
         <label class="field"><span class="muted small">grill-me and explainer model</span><select class="explainer-model">${modelOptions(state.agent.explainerModel)}</select></label>
-        <label class="field"><span class="muted small">Quiz questions model (prepares them ahead; a faster one is ready sooner. default: the explainer's)</span><select class="quiz-model">${modelOptions(state.agent.quizModel)}</select></label>
+        <label class="field"><span class="muted small">Pre-flight questions model (prepares them ahead; a faster one is ready sooner. default: the explainer's)</span><select class="quiz-model">${modelOptions(state.agent.quizModel)}</select></label>
         <label class="field"><span class="muted small">Claude Code command (empty: <code>claude</code> from PATH)</span>
           <input type="text" class="command" value="${esc(state.agent.command)}" placeholder="claude" spellcheck="false"></label>
       </div>
@@ -417,7 +417,7 @@
       const questions = Number(app.querySelector(".quiz-questions").value);
       if (!(Number.isInteger(questions) && questions >= 3 && questions <= 10)) {
         const err = app.querySelector(".save-error");
-        err.textContent = "Quiz questions must be a whole number from 3 to 10.";
+        err.textContent = "Pre-flight questions must be a whole number from 3 to 10.";
         err.hidden = false;
         return;
       }
@@ -594,12 +594,12 @@
     const unread = show.files.filter((f) => !read.has(f.path)).length;
     const locked = unread > 0 || state.quizzing;
     const gate = !isNext ? ""
-      : state.quizzing ? `<div class="gate blue-text small">${quizProgress(state.quizRounds, state.quizQuestions)}Quiz in progress: answer at the highlighted code or in the chat. 80% or more passes and records the approval. <a href="#" class="cancel-quiz">Cancel quiz</a></div>`
+      : state.quizzing ? `<div class="gate blue-text small">${quizProgress(state.quizRounds, state.quizQuestions)}Pre-flight check in progress: answer at the highlighted code or in the chat. 80% or more passes and records the approval. <a href="#" class="cancel-quiz">Cancel check</a></div>`
       : unread ? `<div class="gate muted small">Scroll to the end of ${unread} more file${unread === 1 ? "" : "s"} to unlock Approve. Patch and Reject work now.</div>`
-      : row.quiz === "fail" ? `<div class="gate amber-text small">Last quiz not passed. Approve to try again, or ask the explainer first.</div>`
-      : `<div class="gate muted small">Every file read. Approve starts a short quiz in the chat.</div>`;
+      : row.quiz === "fail" ? `<div class="gate amber-text small">Last pre-flight check not passed. Approve to try again, or ask the explainer first.</div>`
+      : `<div class="gate muted small">Every file read. Approve starts a short pre-flight check in the chat.</div>`;
     const actions = isNext ? `<div class="actions review-actions">
-        <button data-act="approve" ${locked ? "disabled" : ""} title="${unread ? "Read every file first" : "Starts the quiz"}">✓ Approve</button>
+        <button data-act="approve" ${locked ? "disabled" : ""} title="${unread ? "Read every file first" : "Starts the pre-flight check"}">✓ Approve</button>
         <button class="secondary" data-act="patch">✎ Patch</button>
         <button class="secondary danger" data-act="reject">✕ Reject</button></div>
         <div class="note-box" hidden><div class="drops warn" hidden></div>
@@ -777,11 +777,11 @@
   const SIGNOFF_SIZE = {
     none: "Every first-round question right: no signoff questions.",
     refresher: "A few misses: the interview asks one refresher question on each.",
-    full: "Several misses: the interview is a full quiz on these areas.",
+    full: "Several misses: the interview is a full pre-flight round on these areas.",
   };
   function missList(m, steps) {
     if (!m || !m.quizzed) return "";
-    const head = `<div class="misses"><div class="heading">Quiz, first try</div>
+    const head = `<div class="misses"><div class="heading">Pre-flight check, first try</div>
       <p class="muted small">${m.asked - m.missed} of ${m.asked} right the first time, over ${m.quizzed} commit${m.quizzed === 1 ? "" : "s"}.
       ${esc(SIGNOFF_SIZE[m.size] || "")}</p>`;
     if (!m.misses.length) return `${head}</div>`;
@@ -1023,7 +1023,7 @@
     const steps = state.steps || {};
     const chip = (id, label, n) => `<button class="secondary chip ${chat.filter === id ? "on" : ""}" data-filter="${esc(id)}">${esc(label)}${n ? ` <span class="muted">${n}</span>` : ""}</button>`;
     const count = (id) => state.messages.filter((m) => !m.quiet && m.role !== "info" && keep(m, id)).length;
-    chat.filters.innerHTML = chip("all", "All") + chip("questions", "Questions", count("questions")) + chip("quiz", "Quiz", count("quiz")) +
+    chat.filters.innerHTML = chip("all", "All") + chip("questions", "Questions", count("questions")) + chip("quiz", "Pre-flight", count("quiz")) +
       commits.map((sha) => chip(sha, steps[sha] !== undefined && steps[sha] !== null ? `#${steps[sha]}` : sha.slice(0, 7))).join("");
     chat.filters.querySelectorAll(".chip").forEach((el) => el.addEventListener("click", () => {
       chat.filter = el.dataset.filter; chat.forceBottom = true; drawChat(chat.state);

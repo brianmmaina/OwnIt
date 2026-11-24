@@ -13,10 +13,10 @@ variable, so light, dark and high-contrast themes all keep working.
 
 | Token | Meaning | Used for |
 | --- | --- | --- |
-| `--ex-approve` (green) | approved, on B, passed | B's lane, approved dots, "approved" tags, a passed quiz |
+| `--ex-approve` (green) | approved, on B, passed | B's lane, approved dots, "approved" tags, a passed pre-flight check |
 | `--ex-patch` (orange) | patch, needs the engineer | patch dots and entries, the coder-waiting banner |
-| `--ex-reject` (red) | reject, dropped, failed | rejected and doomed commits, a missed quiz answer |
-| `--ex-next` (blue) | up for review, in progress | the next commit, progress text, the quiz card |
+| `--ex-reject` (red) | reject, dropped, failed | rejected and doomed commits, a missed pre-flight answer |
+| `--ex-next` (blue) | up for review, in progress | the next commit, progress text, the pre-flight card |
 | `--ex-pending` (grey) | written, not reviewed | A's lane, unreviewed dots |
 
 Don't use a verdict color for decoration. If something is green, it means approved.

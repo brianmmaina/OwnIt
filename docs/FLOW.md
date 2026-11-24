@@ -368,3 +368,9 @@ unexplained and the agent is idle, sends it "New commits to explain."; when `don
   `unknown` (no logged answers: sized by the commits as before). Signoff rounds are asked in the chat and not
   recorded per answer. The signoff card lists every first-try miss by commit, each linked to its lines; areas right
   every time become `solid` engineer notes.
+- **Pre-flight check and skill docs** (Davide, Nov 24). The approval quiz is now called the **pre-flight check**
+  everywhere the engineer reads (panel, chat, settings, docs, the attestation note); "quiz" sounded like school. The
+  CLI (`explain quiz`), the records (`quiz/<sha>.json`) and the settings (`require_quiz`, `quiz_questions`) keep their
+  names, so nothing breaks. Each skill folder has a `docs/` folder (how Explain works, the pre-flight check, review
+  and signoff, the plan format, the coding loop, Ponytail) that `explain init` installs with the skill, so agents
+  answer "how does this work?" from it and engineers can read it.

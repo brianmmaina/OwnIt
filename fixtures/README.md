@@ -44,4 +44,4 @@ really there.
    moves `DEFAULT_PATH` from `~/.notes.json` to `~/.notes/notes.json`, which silently hides existing users' notes,
    and the README still names the old path. The explainer must flag this as a `deviation` (FR-13).
 
-Step #4 declares `risk: schema`, so the explain-review skill treats its commit as large (more quiz questions).
+Step #4 declares `risk: schema`, so the explain-review skill treats its commit as large (it gets a walkthrough check question).

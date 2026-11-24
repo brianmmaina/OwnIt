@@ -17,7 +17,7 @@ DEFAULTS = {
     "require_quiz": True,  # approve needs a passed quiz for that commit (explain verdict --force overrides)
     "test_command": None,  # what `explain test` runs at a commit; None: guessed (testing.command_for)
     "test_timeout": 300,  # seconds
-    "quiz_questions": 5,  # true/false questions in each commit's first quiz round (3-10)
+    "quiz_questions": 5,  # true/false questions in each commit's first pre-flight round (3-10)
     "ponytail": "full",  # ponytail mode: lite, full, ultra, off
 }
 

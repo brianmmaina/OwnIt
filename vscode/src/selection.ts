@@ -77,7 +77,7 @@ export class Highlights implements vscode.Disposable {
     reply.thread.comments = [...reply.thread.comments, comment(text, "You")];
     const quiz = this.context.quiz();
     const prompt = quiz
-      ? `${text}\n\n(The quiz question is still open: "${quiz.trim()}". Do not say or hint whether it is true or false.)`
+      ? `${text}\n\n(The pre-flight check question is still open: "${quiz.trim()}". Do not say or hint whether it is true or false.)`
       : text;
     await this.answer(reply.thread, prompt);
   }

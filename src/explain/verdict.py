@@ -7,7 +7,7 @@ commit sha. Only the engineer records verdicts: the PreToolUse hook denies
 
 B holds approved commits only, so approving is what moves B.
 
-- approve: needs a passed approval quiz for the commit (quiz.py) when the repo
+- approve: needs a passed pre-flight check for the commit (quiz.py) when the repo
   requires one (config require_quiz, default on); --force overrides. Resolves the scoping entry the commit names (Explain-Resolves), and
   any entry before it in a chain of fixes to fixes.
 - patch: adds a patch entry to scoping.md; the commit stays in B..A.
@@ -99,7 +99,7 @@ def record(repo: GitRepo, feature: str, sha: str, action: str, by: str, note: st
     if action == "approve" and require_quiz and not force:
         taken = quiz.read(repo, feature, sha)
         if not taken or taken["result"] != "pass":
-            raise ExplainError(EXIT_STALE, f"{sha[:7]} has no passed approval quiz; take the quiz in the panel, "
+            raise ExplainError(EXIT_STALE, f"{sha[:7]} has no passed pre-flight check; run it from the panel, "
                                            "or approve with --force")
     shared = state.shared_dir(repo, feature)
     step = commits.trailers(repo, sha)["step"]

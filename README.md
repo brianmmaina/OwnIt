@@ -1,7 +1,7 @@
 # Explain
 
 Review agent-written code one commit at a time, inside VS Code. A coding agent implements a plan in small
-commits; an explaining agent walks you through each one and quizzes you before you approve it; the coder can never
+commits; an explaining agent walks you through each one and runs a short pre-flight check before you approve it; the coder can never
 get more than N unreviewed commits ahead. Alpha. The flow is [docs/FLOW.md](docs/FLOW.md); the core/extension
 interface is [docs/CONTRACT.md](docs/CONTRACT.md); the user guide is [vscode/README.md](vscode/README.md).
 

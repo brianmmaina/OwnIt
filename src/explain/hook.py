@@ -174,7 +174,7 @@ def _coder_refused(payload: dict, command: str) -> str | None:
     if shared is None:
         return None
     if EXPLAINER_ONLY.search(command):
-        return ("Quizzes, explanations, the interview and the engineer notes are the explainer's to record, not "
+        return ("Pre-flight checks, explanations, the interview and the engineer notes are the explainer's to record, not "
                 "yours. Carry on with `explain next`.")
     target = (payload.get("tool_input") or {}).get("file_path") or (payload.get("tool_input") or {}).get("notebook_path")
     if not target:

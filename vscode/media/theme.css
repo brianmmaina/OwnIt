@@ -6,7 +6,7 @@
   --ex-approve: var(--vscode-charts-green);   /* approved, on B, passed */
   --ex-patch: var(--vscode-charts-orange);    /* patch, waiting on the engineer, needs attention */
   --ex-reject: var(--vscode-charts-red);      /* reject, dropped, failed */
-  --ex-next: var(--vscode-charts-blue);       /* the commit up for review, progress, the quiz */
+  --ex-next: var(--vscode-charts-blue);       /* the commit up for review, progress, the pre-flight check */
   --ex-pending: var(--vscode-descriptionForeground); /* written but not reviewed yet */
 
   /* Tints of the verdict colors, for backgrounds behind text. */

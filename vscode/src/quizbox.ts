@@ -89,7 +89,7 @@ export function parseWhere(where: string): { file: string; start: number; end: n
 const SURE = ["Guess", "Fairly sure", "Sure"];
 
 export class QuizBox {
-  readonly controller = vscode.comments.createCommentController("explain-quiz", "Explain quiz");
+  readonly controller = vscode.comments.createCommentController("explain-quiz", "Explain pre-flight check");
   // One colour, unlike anything in a diff: an amber band with a strong left bar on the lines the question is about.
   private readonly highlight = vscode.window.createTextEditorDecorationType({
     backgroundColor: "rgba(255, 184, 0, 0.16)",
@@ -154,7 +154,7 @@ export class QuizBox {
     this.thread = this.controller.createCommentThread(uri, new vscode.Range(above, 0, above, 0), [
       { body, mode: vscode.CommentMode.Preview, author: { name: "Explain" } },
     ]);
-    this.thread.label = `Quiz · ${commit.commit.slice(0, 7)} #${commit.step}`;
+    this.thread.label = `Pre-flight · ${commit.commit.slice(0, 7)} #${commit.step}`;
     this.thread.contextValue = "explainQuizExplanation";
     this.thread.canReply = false;
     this.thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;

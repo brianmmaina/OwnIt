@@ -1,4 +1,5 @@
-"""quiz/<sha>.json: the approval quiz for one commit (docs/FLOW.md card 7).
+"""quiz/<sha>.json: the pre-flight check for one commit (docs/FLOW.md card 7). The UI calls it the
+pre-flight check; the code, CLI (`explain quiz`) and record names still say quiz.
 
 When the engineer presses Approve, the explain agent quizzes them on the commit:
 rounds of true/false questions, narrow to broad (a function, then a file or how
@@ -213,11 +214,11 @@ def render_log(repo: GitRepo, feature: str) -> str:
         for attempt in [*data.get("earlier", []), _without_earlier(data)]:
             attempts.append((_started(attempt), sha, subject, attempt))
     attempts.sort(key=lambda a: a[0])
-    out = [f"# Quiz log: {feature}", ""]
+    out = [f"# Pre-flight log: {feature}", ""]
     for _t, sha, subject, attempt in attempts:
         out += _render_attempt(sha, subject, attempt)
     if not attempts:
-        out.append("No quiz answers recorded yet.")
+        out.append("No pre-flight answers recorded yet.")
     return "\n".join(out).rstrip() + "\n"
 
 

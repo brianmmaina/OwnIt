@@ -17,6 +17,12 @@ pytest`, `git diff`, ...), and a chain that starts with `cd` matches none of
 them, so it stops to ask the engineer every time. When a command you need is
 not allowed, ask once, then use exactly the same form afterwards.
 
+## Docs
+
+`docs/coding-loop.md` next to this skill describes this loop for the engineer;
+`../explain-review/docs/how-explain-works.md` describes the whole system. Read
+them when the engineer asks how something works; this file is what you follow.
+
 ## The loop
 
 Once, before the first step: run `explain config --json` and read

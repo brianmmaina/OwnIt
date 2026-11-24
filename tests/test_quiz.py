@@ -40,7 +40,7 @@ def test_the_attestation_note_holds_the_quiz(repo):  # noqa: F811
     r = GitRepo(str(repo))
     doc = scoping.read(state.shared_dir(r, "tags"))
     note = attest._record(r, "tags", doc, [c0], "me@x", "fine")
-    assert "Approval quiz: pass (2 asked, 0 missed). Solid on the model change." in note
+    assert "Pre-flight check: pass (2 asked, 0 missed). Solid on the model change." in note
 
 
 def test_approve_needs_a_passed_quiz(repo, monkeypatch):  # noqa: F811

@@ -6,7 +6,7 @@ test("a highlight's prompt carries where, the code and the question", () => {
   const prompt = highlightPrompt({ where: "src/store.py:40-42", code: "def load():\n    return {}\n\n", question: "Why a dict?" });
   assert.match(prompt, /highlighted src\/store\.py:40-42 and asks: Why a dict\?/);
   assert.match(prompt, /```\ndef load\(\):\n    return \{\}\n```/);
-  assert.ok(!prompt.includes("quiz"));
+  assert.ok(!prompt.includes("pre-flight"));
 });
 
 test("Explain this asks the default question, and code with fences gets a longer fence", () => {
@@ -15,7 +15,7 @@ test("Explain this asks the default question, and code with fences gets a longer
   assert.match(prompt, /````\n```bash\nls\n```\n````/);
 });
 
-test("during a quiz the open question is passed on and must not be answered", () => {
+test("during a pre-flight check the open question is passed on and must not be answered", () => {
   const prompt = highlightPrompt({ where: "a.py:1", code: "x = 1", quiz: "True or false: load() returns []" });
   assert.ok(prompt.includes("True or false: load() returns []"));
   assert.match(prompt, /never say or hint whether that statement is true or false/);

@@ -265,7 +265,7 @@ type Event = { kind: "approve" | "patch" | "fix" | "reject" | "pending" | "steer
 function timeline(s: c.Status): Event[] {
   const entries = [...s.open, ...s.resolved];
   const events: Event[] = [];
-  const quiz = (r: c.Row) => (r.quiz ? `, quiz ${r.quiz === "pass" ? "passed" : "not passed"}` : "");
+  const quiz = (r: c.Row) => (r.quiz ? `, pre-flight check ${r.quiz === "pass" ? "passed" : "not passed"}` : "");
   for (const row of s.history) {
     const answered = row.resolves ? entries.find((e) => e.id === row.resolves) ?? s.rejected.find((e) => e.id === row.resolves) : undefined;
     if (answered?.kind === "reject") {
@@ -432,7 +432,7 @@ async function requestApproval(sha: string): Promise<void> {
   const feature = await requireFeature();
   await startExplainer(feature);
   setQuizzing({ sha, since: show.quiz?.t ?? null });
-  explainer.note(`Approval quiz · #${show.step} · ${sha.slice(0, 7)}`, sha);
+  explainer.note(`Pre-flight check · #${show.step} · ${sha.slice(0, 7)}`, sha);
   showFeatureChat();
   const ready = prepared.get(sha);
   if (ready) {
@@ -443,9 +443,9 @@ async function requestApproval(sha: string): Promise<void> {
     return;
   }
   preparedFor = undefined;
-  explainer.send(`Quiz me before I approve ${sha.slice(0, 7)} (step #${show.step}).`, {
+  explainer.send(`Run the pre-flight check before I approve ${sha.slice(0, 7)} (step #${show.step}).`, {
     hidden: true,
-    label: "Preparing your quiz…",
+    label: "Preparing your pre-flight check…",
   });
 }
 
@@ -585,7 +585,7 @@ function openQuizQuestion(): string | undefined {
   }
   // A retest of the misses (multiple choice), asked by the explainer in the chat: its last message holds it.
   const last = [...explainer.messages].reverse().find((m) => m.role === "explainer");
-  return last ? last.text.slice(-1500) : "An approval quiz question is open in the chat.";
+  return last ? last.text.slice(-1500) : "A pre-flight check question is open in the chat.";
 }
 
 /** An answer as the quiz card and the box send it: True or False first, or "I don't know." */
@@ -600,8 +600,8 @@ function holdDuringRound(text?: string): void {
   if (text) {
     chatView.tell({ type: "held", text });
   }
-  vscode.window.showInformationMessage("A quiz round is running. Answer the question (True, False or I don't know) " +
-    "first; your message is kept in the chat box. Or cancel the quiz in the Review panel.");
+  vscode.window.showInformationMessage("A pre-flight check is running. Answer the question (True, False or I don't know) " +
+    "first; your message is kept in the chat box. Or cancel the check in the Review panel.");
 }
 
 /** An answer from the chat card or the box. During a batched round it is recorded here and the next question asked;
@@ -655,8 +655,8 @@ async function answerOrSend(text: string): Promise<void> {
   const recorded = signoff ? "the signoff interview's, not recorded with explain quiz"
     : "already recorded with explain quiz; do not record them again";
   const ahead = preparedFor?.sha === done.sha
-    ? `Approval quiz for ${done.sha.slice(0, 7)} (step #${preparedFor.step}). The round was prepared in advance and has ` +
-      "been asked; carry on from step 4 of the Approval quiz.\n"
+    ? `Pre-flight check for ${done.sha.slice(0, 7)} (step #${preparedFor.step}). The round was prepared in advance and has ` +
+      "been asked; carry on from step 4 of the Pre-flight check.\n"
     : "";
   preparedFor = undefined;
   explainer.send(`${ahead}My answers, ${done.right} of ${done.questions.length} right (${recorded}):\n${done.lines.join("\n")}`,
@@ -680,9 +680,9 @@ async function checkQuiz(): Promise<boolean> {
   setQuizzing(undefined);
   if (show.quiz.result === "pass") {
     await verdict(sha, "approve");
-    vscode.window.setStatusBarMessage(`Explain: quiz passed, ${sha.slice(0, 7)} approved`, 5000);
+    vscode.window.setStatusBarMessage(`Explain: pre-flight check passed, ${sha.slice(0, 7)} approved`, 5000);
   } else {
-    vscode.window.showWarningMessage(`Explain: quiz not passed for ${sha.slice(0, 7)}. ${show.quiz.summary}`);
+    vscode.window.showWarningMessage(`Explain: pre-flight check not passed for ${sha.slice(0, 7)}. ${show.quiz.summary}`);
   }
   return true;
 }
@@ -1057,8 +1057,8 @@ function automate(feature: string): void {
     !prepared.has(row.commit) && row.commit !== preparing && row.commit !== quizzing?.sha);
   if (toPrepare && quizzer.running && !quizzer.busy && !preparing) {
     preparing = toPrepare.commit;
-    quizzer.send(`Prepare the approval quiz for ${toPrepare.commit.slice(0, 7)} (step #${toPrepare.step}).`,
-      { hidden: true, quiet: true, label: "Preparing the quiz…" });
+    quizzer.send(`Prepare the pre-flight check for ${toPrepare.commit.slice(0, 7)} (step #${toPrepare.step}).`,
+      { hidden: true, quiet: true, label: "Preparing the pre-flight check…" });
   }
   if (explainer.busy || quizzing) {
     return; // a quiz is a conversation: nothing else goes into the chat until it ends
@@ -1961,8 +1961,11 @@ async function offerSkillUpdate(): Promise<void> {
       return null;
     }
   };
+  // A skill is stale when its SKILL.md differs, or when this extension has docs for it that the repository lacks.
+  const docs = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".md")) : []);
   const stale = ["explain-grill-me", "explain-code", "explain-review"].filter((name) =>
-    read(path.join(repo, ".claude", "skills", name, "SKILL.md")) !== read(path.join(bundledSkills, name, "SKILL.md")));
+    read(path.join(repo, ".claude", "skills", name, "SKILL.md")) !== read(path.join(bundledSkills, name, "SKILL.md")) ||
+    docs(path.join(bundledSkills, name, "docs")).some((f) => !fs.existsSync(path.join(repo, ".claude", "skills", name, "docs", f))));
   if (!stale.length) {
     return;
   }

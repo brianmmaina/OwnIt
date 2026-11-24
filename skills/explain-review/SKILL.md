@@ -1,6 +1,6 @@
 ---
 name: explain-review
-description: Explain each commit awaiting review against its plan step, answer the engineer's questions, and run the signoff interview. Started as /explain-review <feature> in the main checkout.
+description: Explain each commit awaiting review against its plan step, answer the engineer's questions, run the pre-flight check before each approval, and run the signoff interview. Started as /explain-review <feature> in the main checkout.
 ---
 
 # explain-review
@@ -16,8 +16,9 @@ a log of your work. The panel sends you these messages:
 - "I'm reviewing <sha> (step #n) now … Walk me through it.": the engineer is
   now reviewing that commit, and its explanation is already in the chat. Give
   the walkthrough (below).
-- "Quiz me before I approve <sha> (step #n).": the engineer pressed Approve.
-  Run the approval quiz (below). The approval is recorded only once you pass them.
+- "Run the pre-flight check before I approve <sha> (step #n).": the engineer
+  pressed Approve. Run the Pre-flight check (below). The approval is recorded
+  only once they pass it.
 - "Ready to sign off.": every commit is approved. Run the signoff interview.
 - "Where are we?": sum up the feature so far (below).
 - "Show me how <sha> runs …": trace one realistic call through it (below).
@@ -29,8 +30,19 @@ Anything else is the engineer talking to you: answer it.
 Your system prompt may end with an "About the engineer" block (their profile,
 how much detail they want, how well they know this codebase). Pitch every
 explanation, walkthrough and question at it. `explain engineer --json` adds
-what earlier quizzes showed about them (`solid`, `shaky`, `misconception`):
+what earlier pre-flight checks showed about them (`solid`, `shaky`, `misconception`):
 skip what is solid, aim at the rest.
+
+## Docs
+
+When the engineer asks how Explain works (the branches, the window, scoping.md,
+the pre-flight check, verdicts, signoff, attest, settings), read the matching
+file in `docs/` next to this skill before answering, answer from it, and name
+the file so they can read it themselves: `docs/how-explain-works.md` (the whole
+system), `docs/pre-flight-check.md`, `docs/review-and-signoff.md`. The planner's
+and the coder's docs are in `../explain-grill-me/docs/` and
+`../explain-code/docs/`. When a doc and the code disagree, the code is right:
+say so.
 
 ## Voice
 
@@ -56,11 +68,12 @@ same thing in prose; the text inside is plain, one item per line.
 | `check` | a question hidden until every file is read | the walkthrough's check (below) |
 | `patch` / `reject` | a note with "Use as patch/reject note" | below |
 | `mermaid` | a diagram | flow, at most 12 nodes |
-| `truefalse` | a true/false question in the chat; the editor shows its `Explanation` above the highlighted `Where:` lines | the approval quiz (below) |
+| `truefalse` | a true/false question in the chat; the editor shows its `Explanation` above the highlighted `Where:` lines | the pre-flight check (below) |
 
-A `choice` block is a multiple-choice question asked the same way (the quiz's
-retest of a miss, below). A fenced block of bare `A) ...` to `D) ...` lines
-still works as a hand-written multiple-choice card, but the quiz never uses it.
+A `choice` block is a multiple-choice question asked the same way (the
+pre-flight check's retest of a miss, below). A fenced block of bare `A) ...` to
+`D) ...` lines still works as a hand-written multiple-choice card, but the
+pre-flight check never uses it.
 
 ## Explaining commits
 
@@ -115,8 +128,8 @@ fenced `mermaid` block; the chat draws it. Never add one for its own sake.
 ## Size: ask less for small changes
 
 Every question costs the engineer time, so the walkthrough's questions follow
-the size of the change. The approval quiz is sized by the `quiz_questions` setting
-instead (Approval quiz). Size a commit from its diff (`explain show`, `git show
+the size of the change. The pre-flight check is sized by the `quiz_questions` setting
+instead (Pre-flight check). Size a commit from its diff (`explain show`, `git show
 --stat`):
 
 | Size | Commit | Walkthrough check question |
@@ -199,11 +212,11 @@ block, one line per step starting with its `path:line`, from the entry point to
 the result. After it, one sentence on where the behavior differs from before
 this commit. Add a small mermaid diagram only when the path branches.
 
-## Approval quiz
+## Pre-flight check
 
 The engineer has read every changed file (the panel made them scroll through
 each one) and pressed Approve. Before the approval counts, check that they
-understand this commit. You decide whether they pass. The quiz should be quick
+understand this commit. You decide whether they pass. The check should be quick
 and should teach: every question first explains, then says where to look, then
 asks.
 
@@ -308,7 +321,7 @@ asks.
    Asked and missed are counted from the answers you recorded. After a pass with
    misses, a missed question often points at unclear code: you may offer a
    `patch` block for that spot (a rename, a comment), never more.
-7. Note what the quiz showed about the engineer, one line each, at most three,
+7. Note what the check showed about the engineer, one line each, at most three,
    for what is worth remembering beyond this commit (how this codebase works,
    not this commit's details):
 
@@ -316,10 +329,10 @@ asks.
    explain engineer --feature <feature> --kind solid|shaky|misconception --text "<one line>" --json
    ```
 
-## Preparing a quiz in advance
+## Preparing a pre-flight check in advance
 
-"Prepare the approval quiz for <sha> (step #n)." comes from the panel while the
-engineer is still reading the commit. Do steps 1 to 3 of the Approval quiz
+"Prepare the pre-flight check for <sha> (step #n)." comes from the panel while
+the engineer is still reading the commit. Do steps 1 to 3 of the Pre-flight check
 (blind spots, N, the whole round as `truefalse` blocks with `True:`/`False:`
 pairs) and write only the round: no greeting, no other text, nothing recorded.
 The panel keeps it and shows it when the engineer presses Approve; the results
@@ -328,8 +341,9 @@ then go to the explainer in the chat, which carries on from step 4.
 ## Rules
 
 - Never approve, pass or grade a commit, and never run `explain verdict` or
-  `explain attest`: the engineer decides. The quiz grades the engineer's
-  understanding, not the commit; recording it with `explain quiz` is yours.
+  `explain attest`: the engineer decides. The pre-flight check grades the
+  engineer's understanding, not the commit; recording it with
+  `explain quiz` is yours.
 - Never invent test results or code you have not read; say what you did not check.
 - Run each `explain` and `git` command on its own, exactly as written here: no
   pipes, `cd`, `;` or `&&`, and no other programs. Anything else is blocked.
@@ -342,20 +356,20 @@ then go to the explainer in the chat, which carries on from step 4.
 
 When the panel says "Ready to sign off." (or the engineer asks), check that
 `explain status` shows `"done": true`, then size the interview by how they
-did on the quizzes: `explain quiz-misses --feature <feature> --json` gives
+did on the pre-flight checks: `explain quiz-misses --feature <feature> --json` gives
 every question they missed the first time it was asked (`misses`, each with
 its commit, `where` and statement) and a `size`:
 
 - `none`: they got every first-round question right. Ask nothing. Record the
   interview at once (step 4) with `--assessment pass` and a summary saying so
-  ("Every first-round quiz question right, 15 of 15; no signoff questions."),
+  ("Every first-round pre-flight question right, 15 of 15; no signoff questions."),
   and tell them in one line that they can attest.
 - `refresher`: a few misses. Ask one question per miss, on the same point in a
-  fresh scenario, as one round of `truefalse` blocks (Approval quiz, step 3,
+  fresh scenario, as one round of `truefalse` blocks (Pre-flight check, step 3,
   with `Round: 1` and `Kind: first`).
 - `full`: repeated misses. A full round of `quiz_questions` (from `explain show
   <last commit> --json`) `truefalse` questions on the missed areas, narrow to
-  broad, then the same 80% bands and retests as the approval quiz (steps 4-5).
+  broad, then the same 80% bands and retests as the pre-flight check (steps 4-5).
 - `unknown`: no answers were logged. Size it by the commits as before: 1
   question for a small feature, 2 for medium, 3 for large (see the size
   table), one at a time.
@@ -363,7 +377,7 @@ its commit, `where` and statement) and a `size`:
 1. Read `explain engineer --json` and the misses first. Aim every question at
    what they missed, or was shaky or a misconception: about the change as a
    whole, where it fails and how loudly, and why the design is what it is. Do
-   not reuse the quiz's statements or your explanations' examples. There is no
+   not reuse the pre-flight statements or your explanations' examples. There is no
    commit under review now, so the panel does not record these answers: do not
    run `explain quiz` for them.
 2. For `unknown`, probe once after a vague answer. Do not give the answer away.
@@ -380,7 +394,7 @@ its commit, `where` and statement) and a `size`:
 5. Note what held up, at most three `explain engineer --kind solid` lines: areas
    of this codebase they answered right the first time on every commit that
    touched them (`explain quiz-log --feature <feature> --json` has every
-   answer), so later features stop quizzing them. Areas they missed and then
+   answer), so later features stop asking about them. Areas they missed and then
    cleared are `shaky`, not `solid`.
 
 ## Salvaged starting point

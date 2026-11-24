@@ -4,7 +4,7 @@ Explain latches onto the engineer's own harness (docs/FLOW.md "Hosting the
 agents"). MVP1 agents use the CLI, so there is no .mcp.json yet:
 .claude/settings.json gets hooks running `explain hook` and an allow
 list for the coder's routine commands, and the
-skills are copied to .claude/skills/. Existing settings are merged, never replaced.
+skills (each SKILL.md with its docs/ folder) are copied to .claude/skills/. Existing settings are merged, never replaced.
 
 Pattern source: init.py lines 257-700 @ c892880 (detect_git_context,
 validate_policy_a, vendor_skill). Only the symlink guard is copied so far.
@@ -87,10 +87,17 @@ def _guard(repo_root: Path, target: Path) -> Path:
     return target
 
 
+def skill_files(name: str) -> list[Path]:
+    """A skill's files relative to its folder: SKILL.md and its docs (docs/*.md), so agents and engineers can read
+    how things work from the installed copy."""
+    root = SKILLS_SRC / name
+    return sorted(p.relative_to(root) for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+
+
 def setup_paths(repo_root: Path) -> list[Path]:
     """Everything init manages, whether or not this run changed it."""
     paths = [repo_root / CONFIG_RELPATH, repo_root / ".claude" / "settings.json"]
-    paths += [repo_root / ".claude" / "skills" / name / "SKILL.md" for name in SKILLS]
+    paths += [repo_root / ".claude" / "skills" / name / rel for name in SKILLS for rel in skill_files(name)]
     return [p for p in paths if p.exists()]
 
 
@@ -150,9 +157,10 @@ def run_init(repo_root: Path) -> list[Path]:
         written.append(settings_path)
 
     for name in SKILLS:
-        target = _guard(repo_root, repo_root / ".claude" / "skills" / name / "SKILL.md")
-        shutil.copyfile(SKILLS_SRC / name / "SKILL.md", target)
-        written.append(target)
+        for rel in skill_files(name):
+            target = _guard(repo_root, repo_root / ".claude" / "skills" / name / rel)
+            shutil.copyfile(SKILLS_SRC / name / rel, target)
+            written.append(target)
     legacy = _legacy_skill(repo_root)
     if legacy is not None:
         legacy.unlink()

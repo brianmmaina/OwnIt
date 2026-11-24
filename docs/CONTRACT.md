@@ -8,7 +8,7 @@ renaming, removing or changing the meaning of one is. The extension refuses to r
 v2 replaces the ledger with refs and a shared dir, and batches with single commits. The design behind it is
 `docs/FLOW.md`. In MVP1 both agents use the CLI (section 4) from Bash; the MCP tools (section 3) come later.
 
-Config keys (`.explain/config.json`, `explain config --set`): `integration_branch`, `max_unverified`, `require_quiz`, `test_command`, `test_timeout`, `quiz_questions` (true/false questions in a commit's first quiz round, 3-10, default 5).
+Config keys (`.explain/config.json`, `explain config --set`): `integration_branch`, `max_unverified`, `require_quiz`, `test_command`, `test_timeout`, `quiz_questions` (true/false questions in a commit's first quiz round, 3-10, default 5). The approval quiz is called the **pre-flight check** in everything the engineer reads; command, record and key names keep `quiz`.
 
 v3 adds what the panel draws: `status` reports the whole history, rejected commits, `done` and the interview;
 `explain show` reports one commit's impact; `explain interview` records the signoff summary, and `attest` reads it
@@ -59,7 +59,7 @@ Optional free text before the first step is ignored by the parser.
 
 **Risk values** flag a step that deserves a closer look. The core only checks the value and passes it on
 (`plan check`, `plan show`, `next`); the panel tags the step with it, and the explain-review skill sizes a commit
-whose step has a `risk` as large (more quiz questions).
+whose step has a `risk` as large (it gets a walkthrough check question).
 
 | `risk` | For a step that touches |
 | --- | --- |

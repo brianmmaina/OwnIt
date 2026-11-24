@@ -19,6 +19,16 @@ work out the risks and say them.
 
 ---
 
+## Docs
+
+When the engineer asks how planning or Explain works, read the matching file
+in `docs/` next to this skill before answering, and name it so they can read
+it themselves: `docs/README.md` (this interview), `docs/plan-format.md`, and
+`../explain-review/docs/how-explain-works.md` (the whole system). Answer
+briefly and go back to the interview.
+
+---
+
 ## 0. Where you run, and the profile
 
 The panel's Start flow starts you as `/grill-me <feature>` in the Explainer
@@ -161,7 +171,7 @@ the feature into steps, one commit each, in the order they must land.
 ### How many steps
 
 Use the **fewest steps that each make sense to review on their own**. Every
-step costs the engineer a review and a quiz, so a step must earn it:
+step costs the engineer a review and a pre-flight check, so a step must earn it:
 
 - Split where the *kind of risk* changes (a mechanical change vs. a behaviour
   change vs. a security check), not by file area or module.

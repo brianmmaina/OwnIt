@@ -206,7 +206,7 @@
             "haiku"
           ],
           "default": "default",
-          "description": "Model for grill-me, the explainer and the quiz. default: whatever Claude Code is set to."
+          "description": "Model for grill-me, the explainer and the pre-flight check. default: whatever Claude Code is set to."
         },
         "explain.quizModel": {
           "type": "string",
@@ -217,7 +217,7 @@
             "haiku"
           ],
           "default": "default",
-          "description": "Model that prepares each commit's quiz questions in the background. A faster one (sonnet, haiku) has them ready sooner. default: the explainer's model."
+          "description": "Model that prepares each commit's pre-flight check questions in the background. A faster one (sonnet, haiku) has them ready sooner. default: the explainer's model."
         },
         "explain.you.profile": {
           "type": "string",

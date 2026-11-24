@@ -27,13 +27,13 @@ export function highlightPrompt(h: Highlight): string {
   if (h.quiz) {
     lines.push(
       "",
-      "The engineer is in the middle of an approval quiz on this code. The open question is:",
+      "The engineer is in the middle of a pre-flight check on this code. The open question is:",
       "",
       h.quiz.trim(),
       "",
       "Help them understand the code, but never say or hint whether that statement is true or false, or which option " +
         "is right, and do not state the claim or its opposite as a fact. If their question asks exactly that, say you " +
-        "cannot answer it during the quiz and explain the surrounding code instead.",
+        "cannot answer it during the pre-flight check and explain the surrounding code instead.",
     );
   }
   return lines.join("\n");

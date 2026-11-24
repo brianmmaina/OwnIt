@@ -112,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     verdict_parser.add_argument("action", choices=verdict.ACTIONS)
     verdict_parser.add_argument("--note", default="")
     verdict_parser.add_argument("--reason", choices=verdict.REJECT_REASONS, help="why a reject (required for reject)")
-    verdict_parser.add_argument("--force", action="store_true", help="approve without a passed approval quiz")
+    verdict_parser.add_argument("--force", action="store_true", help="approve without a passed pre-flight check")
     test_parser = command("test")
     test_parser.add_argument("sha", nargs="?", help="the commit to test (the explain agent)")
     test_parser.add_argument("--here", nargs="*", metavar="PATH",
@@ -344,7 +344,7 @@ def _quiz(args):
     if args.result is None or args.summary is None:
         raise ExplainError(EXIT_USAGE, "give --result and --summary, or record an answer with --answer")
     result = quiz.put(repo, feature, args.sha, args.result, args.summary, args.asked, args.missed)
-    return result, f"quiz {args.result} for {result['commit'][:7]}; the panel records the approval"
+    return result, f"pre-flight check {args.result} for {result['commit'][:7]}; the panel records the approval"
 
 
 def _quiz_log(args):

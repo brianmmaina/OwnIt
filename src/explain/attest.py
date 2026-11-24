@@ -83,7 +83,7 @@ def _record(repo: GitRepo, feature: str, doc: dict, shas: list[str], by: str, su
                   record["explanation"] or commits.NO_EXPLANATION, ""]
         taken = quiz.read(repo, feature, sha)
         if taken:
-            parts += [f"Approval quiz: {taken['result']} ({taken['asked']} asked, {taken['missed']} missed). "
+            parts += [f"Pre-flight check: {taken['result']} ({taken['asked']} asked, {taken['missed']} missed). "
                       f"{taken['summary']}", ""]
     parts += ["## scoping.md", "", scoping_text]
     return "\n".join(parts)
