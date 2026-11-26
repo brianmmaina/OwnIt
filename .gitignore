@@ -18,3 +18,4 @@ vscode/media/mermaid.min.js
 vscode/media/pele.global.js
 vscode/LICENSE
 *.tgz
+vscode/test/webview/states.json
