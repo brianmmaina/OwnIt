@@ -75,7 +75,10 @@ def _python(repo: GitRepo) -> str:
 def _has_xdist(python: str) -> bool:
     """Whether pytest-xdist is installed for `python`, so the suite can run on all cores (`-n auto`)."""
     if os.path.realpath(python) == os.path.realpath(sys.executable):
-        return importlib.util.find_spec("xdist.plugin") is not None  # not just a leftover empty xdist folder
+        try:  # "xdist.plugin", not just "xdist": a leftover empty xdist folder doesn't count
+            return importlib.util.find_spec("xdist.plugin") is not None
+        except ModuleNotFoundError:  # find_spec raises when the parent package "xdist" is missing
+            return False
     try:
         return subprocess.run([python, "-c", "import xdist.plugin"], capture_output=True, timeout=30).returncode == 0
     except (OSError, subprocess.TimeoutExpired):

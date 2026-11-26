@@ -178,6 +178,19 @@ def test_test_command_is_guessed_from_the_commit(tmp_path, monkeypatch):
     assert str(venv) in testing.command_for(project, "HEAD", {})  # the project's own Python
 
 
+def test_has_xdist_is_false_when_xdist_is_not_installed(monkeypatch):
+    import importlib.util
+    import sys
+
+    from explain import testing
+
+    def missing(name):
+        raise ModuleNotFoundError(f"No module named '{name.split('.')[0]}'")  # what find_spec does without the parent
+
+    monkeypatch.setattr(importlib.util, "find_spec", missing)
+    assert testing._has_xdist(sys.executable) is False
+
+
 def test_acceptance_section_is_read():
     assert impact.acceptance("x\n\n## Acceptance\n\n**Not met:** old notes crash.\n\n## Notes\n- a.py:1: x") == {
         "verdict": "not met", "text": "**Not met:** old notes crash."}
