@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from explain import scoping, state
-from explain.cli import main
-from explain.gitops import GitRepo
 from helpers import git, init_repo
+from ownit import scoping, state
+from ownit.cli import main
+from ownit.gitops import GitRepo
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 PLAN = (FIXTURES / "plan.md").read_text(encoding="utf-8")
@@ -25,9 +25,9 @@ def repo(tmp_path, monkeypatch):
                     ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
     git(path, "add", "-A")
     git(path, "commit", "-q", "-m", "notes app")
-    (path / ".explain").mkdir()
+    (path / ".ownit").mkdir()
     # The approval quiz gate is tested on its own (test_quiz.py); here the loop approves directly.
-    (path / ".explain" / "config.json").write_text(
+    (path / ".ownit" / "config.json").write_text(
         json.dumps({"integration_branch": "main", "max_unverified": 2, "require_quiz": False}))
     monkeypatch.chdir(path)
     assert run("start", "tags")["ok"]
@@ -71,7 +71,7 @@ def refs(repo):
 def test_start_creates_b_a_and_the_worktree(repo):
     r = refs(repo)
     assert r["a"] == r["b"] == git(repo, "rev-parse", "main").stdout.strip()
-    assert git(work(repo), "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "explain-work/tags"
+    assert git(work(repo), "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "ownit-work/tags"
     assert run("start", "tags")["code"] == 2  # already started
 
 
@@ -113,7 +113,7 @@ def test_the_loop(repo):
     assert rejected["entry"] == "S2" and refs(repo)["a"] == fix
     shared = Path(state.shared_dir(GitRepo(str(repo)), "tags"))
     assert not (shared / "commits" / f"{c3}.md").exists()
-    assert git(repo, "rev-parse", f"refs/explain/rejected/tags/{c3}").stdout.strip() == c3
+    assert git(repo, "rev-parse", f"refs/ownit/rejected/tags/{c3}").stdout.strip() == c3
     rej = run("status", "--feature", "tags")["rejected"][0]
     assert rej["reason"] == "approach" and rej["dropped"][0]["commit"] == c3 and rej["subject"] == "step 3"
     nxt = run("next", "--wait", "0", "--feature", "tags")
@@ -156,7 +156,7 @@ def test_feature_comes_from_the_branch(repo, monkeypatch):
 
 
 def test_attest_stamps_b_and_pushes(repo, tmp_path, monkeypatch):
-    from explain import attest
+    from ownit import attest
 
     monkeypatch.setattr(attest.shutil, "which", lambda name: None)  # no gh: never touch GitHub in tests
     bare = tmp_path / "origin.git"
@@ -174,22 +174,22 @@ def test_attest_stamps_b_and_pushes(repo, tmp_path, monkeypatch):
 
     result = run("attest", "--no-transcript-ok", "--interview", "passed", "--summary", "Explained the tag model.", "--feature", "tags")
     stamp = result["commit"]
-    assert result["pushed"] and result["pr"] is None and "Explain-Interview: passed" in result["body"]
+    assert result["pushed"] and result["pr"] is None and "OwnIt-Interview: passed" in result["body"]
     assert git(repo, "rev-parse", f"{stamp}^{{tree}}").stdout == git(repo, "rev-parse", f"{fix}^{{tree}}").stdout
     message = git(repo, "log", "-1", "--format=%B", stamp).stdout
     assert message.startswith(f"[SIGNOFF {fix[:7]}]: human comprehension and risk attestation")
     for line in (f"Signoff-Reviewed-Commit-SHA: {fix}", "Signoff-Status: VERIFIED_BY_HUMAN_NO_TRANSCRIPT_DIGEST",
                  "Signoff-Transcript-Digest: unavailable", "Signoff-Tradeoff: none", "Signoff-Risk: none",
-                 "Explain-Commits: 2 reviewed (1 patched, 0 rejected and redone)"):
+                 "OwnIt-Commits: 2 reviewed (1 patched, 0 rejected and redone)"):
         assert line in message
     mirrored = git(repo, "notes", "--ref=refs/notes/signoff", "show", fix).stdout
     assert mirrored.startswith(f"[SIGNOFF {fix[:7]}]") and f"Signoff-Reviewed-Commit-SHA: {fix}" in mirrored
     tree = git(repo, "rev-parse", f"{fix}^{{tree}}").stdout.strip()
     assert git(repo, "notes", "--ref=refs/notes/signoff", "show", tree).stdout == mirrored
-    note = git(repo, "notes", "--ref=refs/notes/explain", "show", stamp).stdout
+    note = git(repo, "notes", "--ref=refs/notes/ownit", "show", stamp).stdout
     assert c0[:7] in note and fix[:7] in note and "Explained the tag model." in note
-    assert git(bare, "rev-parse", "refs/heads/explain/tags").stdout.strip() == stamp
-    assert git(bare, "rev-parse", "--verify", "refs/notes/explain").returncode == 0
+    assert git(bare, "rev-parse", "refs/heads/ownit/tags").stdout.strip() == stamp
+    assert git(bare, "rev-parse", "--verify", "refs/notes/ownit").returncode == 0
     assert git(bare, "rev-parse", "--verify", "refs/notes/signoff").returncode == 0
 
 
@@ -203,8 +203,8 @@ def test_attest_without_a_remote_stays_local(repo):
 def test_seed_from_a_plan_file(tmp_path, monkeypatch):
     path = init_repo(tmp_path / "repo")
     git(path, "commit", "-q", "--allow-empty", "-m", "base")
-    (path / ".explain").mkdir()
-    (path / ".explain" / "config.json").write_text('{"integration_branch": "main"}')
+    (path / ".ownit").mkdir()
+    (path / ".ownit" / "config.json").write_text('{"integration_branch": "main"}')
     monkeypatch.chdir(path)
     run("start", "tags")
     assert run("seed", "--feature", "tags")["code"] == 2  # grill-me has not written plan.md yet
@@ -263,7 +263,7 @@ def test_attest_needs_the_transcript_or_an_explicit_ok(repo, tmp_path, monkeypat
     assert run("attest", "--interview", "passed", "--feature", "tags")["code"] == 2  # no transcript, no ok
     transcript = tmp_path / "session.jsonl"
     transcript.write_bytes(b'{"type":"user"}\n{"type":"assistant"}\n')
-    monkeypatch.setenv("EXPLAIN_TRANSCRIPT_FILE", str(transcript))
+    monkeypatch.setenv("OWNIT_TRANSCRIPT_FILE", str(transcript))
     stamp = run("attest", "--interview", "passed", "--feature", "tags")["commit"]
     message = git(repo, "log", "-1", "--format=%B", stamp).stdout
     import hashlib
@@ -292,8 +292,8 @@ def test_build_output_never_lands_in_a_commit(repo):
 
 
 def test_the_review_reuses_the_coders_test_run_on_the_same_tree(repo):
-    """`explain test --here` before the commit; `explain test <sha>` then reuses it instead of running again."""
-    (repo / ".explain" / "config.json").write_text(json.dumps(
+    """`ownit test --here` before the commit; `ownit test <sha>` then reuses it instead of running again."""
+    (repo / ".ownit" / "config.json").write_text(json.dumps(
         {"integration_branch": "main", "max_unverified": 2, "require_quiz": False,
          "test_command": f'"{sys.executable}" -c "print(1)"'}))
     (work(repo) / "notes.py").write_text("x = 1\n", encoding="utf-8")
@@ -310,7 +310,7 @@ def test_the_review_reuses_the_coders_test_run_on_the_same_tree(repo):
 
 
 def test_the_review_runs_only_the_tests_for_the_touched_files(repo):
-    """`explain test <sha> --touched`: the test file of each changed module runs; a commit with none skips."""
+    """`ownit test <sha> --touched`: the test file of each changed module runs; a commit with none skips."""
     sha = code_step(repo, 0)["commit"]  # notes/model.py and tests/test_model.py
     touched = run("test", sha, "--touched", "--feature", "tags")
     assert touched["passed"] and touched["touched"], touched["tail"]
@@ -332,7 +332,7 @@ def test_the_touched_run_reuses_a_coder_run_that_covered_it(repo):
 
 
 def test_a_failed_or_narrowed_run_is_recorded_as_such(repo):
-    (repo / ".explain" / "config.json").write_text(json.dumps(
+    (repo / ".ownit" / "config.json").write_text(json.dumps(
         {"integration_branch": "main", "max_unverified": 2, "require_quiz": False,
          "test_command": f'"{sys.executable}" -c "raise SystemExit(1)"'}))
     (work(repo) / "notes.py").write_text("x = 3\n", encoding="utf-8")

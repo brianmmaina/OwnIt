@@ -12,13 +12,13 @@ test("assistant text and tool calls become chat lines", () => {
     message: { content: [
       { type: "thinking" },
       { type: "text", text: "Explained #2." },
-      { type: "tool_use", name: "Bash", input: { command: "explain status --json\nmore" } },
+      { type: "tool_use", name: "Bash", input: { command: "ownit status --json\nmore" } },
       { type: "tool_use", name: "Read", input: { file_path: "notes/query.py" } },
     ] },
   });
   assert.deepEqual(messages, [
     { role: "explainer", text: "Explained #2." },
-    { role: "tool", text: "$ explain status --json" },
+    { role: "tool", text: "$ ownit status --json" },
     { role: "tool", text: "read notes/query.py" },
   ]);
 });
@@ -50,7 +50,7 @@ test("the status line follows what the turn is doing", () => {
   use("Read", { file_path: "c:\\repo\\src\\explain\\hook.py" });
   use("Read", { file_path: "/repo/vscode/src/core.ts" });
   assert.equal(describeProgress(p, false, "x"), "Reading the code (2 files so far, last: core.ts)…");
-  use("Bash", { command: "explain plan save --feature f --json <<'PLAN'\n# Plan" });
+  use("Bash", { command: "ownit plan save --feature f --json <<'PLAN'\n# Plan" });
   assert.equal(describeProgress(p, false, "x"), "Saving the plan…");
   use("Bash", { command: "git log --oneline -5" });
   assert.equal(describeProgress(p, false, "x"), "Running git log --oneline…");

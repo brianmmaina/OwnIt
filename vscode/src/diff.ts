@@ -3,9 +3,9 @@ import * as vscode from "vscode";
 import { run, Show } from "./cli";
 import { filesColumn } from "./views";
 
-export const SCHEME = "explain-git";
+export const SCHEME = "ownit-git";
 
-/** explain-git:/<path>?<sha>: the file as it is in that commit ("" when it does not exist there). */
+/** ownit-git:/<path>?<sha>: the file as it is in that commit ("" when it does not exist there). */
 export function fileAt(sha: string, file: string): vscode.Uri {
   return vscode.Uri.from({ scheme: SCHEME, path: `/${file}`, query: sha });
 }
@@ -24,7 +24,7 @@ type Ask = (question: string) => Promise<string>;
 
 /** Notes as comment threads. A reply goes to the explainer, and its answer comes back into the thread. */
 export class Notes {
-  readonly controller = vscode.comments.createCommentController("explain-notes", "Explain");
+  readonly controller = vscode.comments.createCommentController("explain-notes", "OwnIt");
   private threads = new Map<string, vscode.CommentThread[]>();
 
   constructor(private readonly ask: Ask) {

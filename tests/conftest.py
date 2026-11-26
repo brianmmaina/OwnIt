@@ -10,8 +10,8 @@ from helpers import commit_file, git, init_repo
 @pytest.fixture(autouse=True)
 def _isolated_env(monkeypatch):
     for var in (
-        "EXPLAIN_PROFILE_FILE",
-        "EXPLAIN_TRANSCRIPT_FILE",
+        "OWNIT_PROFILE_FILE",
+        "OWNIT_TRANSCRIPT_FILE",
         "ANTIGRAVITY_CONVERSATION_ID",
         "CLAUDE_CODE_SESSION_ID",
         "CODEX_SESSION_ID",

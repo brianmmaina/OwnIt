@@ -3,7 +3,7 @@
 // (`npm ci` then `npm run package` in vscode/) and installs that VSIX into VS Code, VS Code Insiders (--insiders) or
 // Cursor (--cursor) with their `--install-extension` CLI. What gets installed is the code in this clone, so people (or
 // their agent) can read it first. --no-build installs the VSIX the last build left. Plain Node, no dependencies.
-// Before installing it warns about what Explain needs at run time; the extension's first-run screen sets those up.
+// Before installing it warns about what OwnIt needs at run time; the extension's first-run screen sets those up.
 "use strict";
 
 const { spawnSync } = require("child_process");
@@ -68,7 +68,7 @@ function findEditor(name) {
   return places.find((p) => fs.existsSync(p)) || null;
 }
 
-/** What Explain needs at run time that this machine lacks (warnings only). */
+/** What OwnIt needs at run time that this machine lacks (warnings only). */
 function missing() {
   const out = [];
   const py = ["python3", "python3.13", "python3.12", "python3.11", "python3.10", "python", ...(WIN ? ["py"] : [])]
@@ -95,10 +95,10 @@ function npm(args) {
 /** Builds the VSIX from this clone: the dependencies pinned by package-lock.json, then the extension and its bundled core. */
 function build() {
   if (!output(WIN ? "npm.cmd" : "npm", ["--version"])) {
-    console.error("explain-vscode: building needs npm (it comes with Node.js).");
+    console.error("ownit-vscode: building needs npm (it comes with Node.js).");
     return false;
   }
-  console.log("Building Explain from the source in this folder…");
+  console.log("Building OwnIt from the source in this folder…");
   if (!npm(["ci"]) || !npm(["run", "package"])) {
     console.error("\nThe build failed; see the output above.");
     return false;
@@ -108,7 +108,7 @@ function build() {
 
 function main(argv) {
   if (argv.includes("--help") || argv.includes("-h")) {
-    console.log("Usage: node installer/install.js [--insiders | --cursor] [--no-build]\n\nBuilds the Explain extension from " +
+    console.log("Usage: node installer/install.js [--insiders | --cursor] [--no-build]\n\nBuilds the OwnIt extension from " +
       "this clone and installs it into VS Code (or VS Code Insiders, or Cursor).\n--no-build installs the VSIX the last " +
       "build left instead of building again.");
     return 0;
@@ -116,12 +116,12 @@ function main(argv) {
   const name = argv.includes("--cursor") ? "cursor" : argv.includes("--insiders") ? "code-insiders" : "code";
   const editor = EDITORS[name];
   if (!fs.existsSync(path.join(VSCODE_DIR, "package.json"))) {
-    console.error("explain-vscode: run this from a clone of the explain repository (vscode/ is missing).");
+    console.error("ownit-vscode: run this from a clone of the OwnIt repository (vscode/ is missing).");
     return 1;
   }
   const gaps = missing();
   if (gaps.length) {
-    console.warn(`Note: Explain will also need ${gaps.join(", ")}. Its first-run screen in ${editor.label} ` +
+    console.warn(`Note: OwnIt will also need ${gaps.join(", ")}. Its first-run screen in ${editor.label} ` +
       "offers to set these up.\n");
   }
   const cli = findEditor(name);
@@ -132,10 +132,10 @@ function main(argv) {
   if (!argv.includes("--no-build") && !build()) return 1;
   const VSIX = vsixPath();
   if (!fs.existsSync(VSIX)) {
-    console.error(`explain-vscode: no built extension at ${VSIX}. Run this again without --no-build.`);
+    console.error(`ownit-vscode: no built extension at ${VSIX}. Run this again without --no-build.`);
     return 1;
   }
-  console.log(`\nInstalling Explain into ${editor.label} (${cli})…`);
+  console.log(`\nInstalling OwnIt into ${editor.label} (${cli})…`);
   const shell = WIN && /\.cmd$/i.test(cli);
   const res = spawnSync(shell ? `"${cli}"` : cli, ["--install-extension", shell ? `"${VSIX}"` : VSIX, "--force"],
     { stdio: "inherit", shell });
@@ -144,7 +144,7 @@ function main(argv) {
       `You can also install the file by hand: Extensions view → … → Install from VSIX… → ${VSIX}`);
     return 1;
   }
-  console.log(`\nInstalled. Reload ${editor.label} and click the Explain icon.`);
+  console.log(`\nInstalled. Reload ${editor.label} and click the OwnIt icon.`);
   return 0;
 }
 

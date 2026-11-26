@@ -92,11 +92,11 @@ export function describeProgress(progress: Progress, writing: boolean, fallback:
   const step = progress.step;
   if (step.startsWith("$")) {
     const command = step.slice(1).trim();
-    if (/^explain\s+spec\b/.test(command)) return "Saving your summary…";
-    if (/^explain\s+plan\s+(save|check)\b/.test(command)) return "Saving the plan…";
-    if (/^explain\s+test\b/.test(command)) return "Running the tests…";
-    if (/^explain\s+quiz\b/.test(command)) return "Recording your answer…";
-    if (/^explain\s+explanation\b/.test(command)) return "Saving the explanation…";
+    if (/^ownit\s+spec\b/.test(command)) return "Saving your summary…";
+    if (/^ownit\s+plan\s+(save|check)\b/.test(command)) return "Saving the plan…";
+    if (/^ownit\s+test\b/.test(command)) return "Running the tests…";
+    if (/^ownit\s+quiz\b/.test(command)) return "Recording your answer…";
+    if (/^ownit\s+explanation\b/.test(command)) return "Saving the explanation…";
     return `Running ${command.split(/\s+/).slice(0, 3).join(" ")}…`;
   }
   if (step === "read" || step === "search") {

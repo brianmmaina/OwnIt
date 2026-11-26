@@ -17,8 +17,8 @@ from test_flow import (  # noqa: F401
     run,
 )
 
-import explain
-from explain.cli import main
+import ownit
+from ownit.cli import main
 
 CLI_TS = Path(__file__).resolve().parents[1] / "vscode" / "src" / "cli.ts"
 
@@ -68,12 +68,12 @@ def test_the_parser_reads_cli_ts():
 
 def test_the_contract_version_matches():
     text = CLI_TS.read_text(encoding="utf-8")
-    assert f"export const CONTRACT = {explain.CONTRACT_VERSION};" in text
+    assert f"export const CONTRACT = {ownit.CONTRACT_VERSION};" in text
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         main(["--version", "--json"])  # read without an "ok" field (cli.ts coreVersion)
     version = json.loads(out.getvalue())
-    assert version["contract"] == explain.CONTRACT_VERSION and version["version"]
+    assert version["contract"] == ownit.CONTRACT_VERSION and version["version"]
 
 
 @pytest.fixture

@@ -1,10 +1,9 @@
 {
-  "name": "explain-vscode",
-  "displayName": "Explain",
+  "name": "ownit-vscode",
+  "displayName": "OwnIt",
   "description": "Review agent-written code commit by commit, with explanations.",
   "version": "0.1.1",
-  "publisher": "explain-lab",
-  "private": true,
+  "publisher": "ownit",
   "license": "MIT",
   "icon": "media/icon.png",
   "engines": {
@@ -29,164 +28,164 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "explain",
-          "title": "Explain",
+          "id": "ownit",
+          "title": "OwnIt",
           "icon": "media/icon.svg"
         }
       ]
     },
     "views": {
-      "explain": [
+      "ownit": [
         {
           "type": "webview",
-          "id": "explain.commits",
+          "id": "ownit.commits",
           "name": "Review"
         }
       ]
     },
     "commands": [
       {
-        "command": "explain.init",
+        "command": "ownit.init",
         "title": "Initialize Repository",
-        "category": "Explain"
+        "category": "OwnIt"
       },
       {
-        "command": "explain.start",
+        "command": "ownit.start",
         "title": "Start a Feature",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(add)"
       },
       {
-        "command": "explain.discard",
+        "command": "ownit.discard",
         "title": "Discard Feature",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(trash)"
       },
       {
-        "command": "explain.selectFeature",
+        "command": "ownit.selectFeature",
         "title": "Select Feature",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(list-selection)"
       },
       {
-        "command": "explain.showCoder",
+        "command": "ownit.showCoder",
         "title": "Show the Coder",
-        "category": "Explain"
+        "category": "OwnIt"
       },
       {
-        "command": "explain.showChat",
+        "command": "ownit.showChat",
         "title": "Show the Explainer",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(comment-discussion)"
       },
       {
-        "command": "explain.launchCoder",
+        "command": "ownit.launchCoder",
         "title": "Open the Coder's Terminal",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(terminal)"
       },
       {
-        "command": "explain.restartExplainer",
+        "command": "ownit.restartExplainer",
         "title": "Restart the Explainer",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(debug-restart)"
       },
       {
-        "command": "explain.explainAgain",
+        "command": "ownit.explainAgain",
         "title": "Write Missing Commit Explanations",
-        "category": "Explain"
+        "category": "OwnIt"
       },
       {
-        "command": "explain.stopChat",
+        "command": "ownit.stopChat",
         "title": "Stop the Chat's Reply",
-        "category": "Explain"
+        "category": "OwnIt"
       },
       {
-        "command": "explain.refresh",
+        "command": "ownit.refresh",
         "title": "Refresh",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(refresh)"
       },
       {
-        "command": "explain.openPlan",
+        "command": "ownit.openPlan",
         "title": "Open scoping.md",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(book)"
       },
       {
-        "command": "explain.steer",
+        "command": "ownit.steer",
         "title": "Steer the Coder",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(megaphone)"
       },
       {
-        "command": "explain.attest",
+        "command": "ownit.attest",
         "title": "Attest and Open PR",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(verified)"
       },
       {
-        "command": "explain.replyNote",
+        "command": "ownit.replyNote",
         "title": "Ask the Explainer",
-        "category": "Explain"
+        "category": "OwnIt"
       },
       {
-        "command": "explain.quizTrue",
+        "command": "ownit.quizTrue",
         "title": "True",
-        "category": "Explain"
+        "category": "OwnIt"
       },
       {
-        "command": "explain.quizFalse",
+        "command": "ownit.quizFalse",
         "title": "False",
-        "category": "Explain"
+        "category": "OwnIt"
       },
       {
-        "command": "explain.quizDontKnow",
+        "command": "ownit.quizDontKnow",
         "title": "I don't know",
-        "category": "Explain"
+        "category": "OwnIt"
       },
       {
-        "command": "explain.settings",
+        "command": "ownit.settings",
         "title": "Settings",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(gear)"
       },
       {
-        "command": "explain.explainSelection",
+        "command": "ownit.explainSelection",
         "title": "Explain This",
-        "category": "Explain"
+        "category": "OwnIt"
       },
       {
-        "command": "explain.askAboutSelection",
+        "command": "ownit.askAboutSelection",
         "title": "Ask About This…",
-        "category": "Explain"
+        "category": "OwnIt"
       },
       {
-        "command": "explain.selectionReply",
+        "command": "ownit.selectionReply",
         "title": "Ask",
-        "category": "Explain"
+        "category": "OwnIt"
       },
       {
-        "command": "explain.reportProblem",
+        "command": "ownit.reportProblem",
         "title": "Report a Problem",
-        "category": "Explain",
+        "category": "OwnIt",
         "icon": "$(report)"
       }
     ],
     "configuration": {
-      "title": "Explain",
+      "title": "OwnIt",
       "properties": {
-        "explain.pythonPath": {
+        "ownit.pythonPath": {
           "type": "string",
           "default": "",
-          "description": "Python 3.10+ with explain-core installed, for working on the core. Empty: use the core bundled in the extension."
+          "description": "Python 3.10+ with ownit installed, for working on the core. Empty: use the core bundled in the extension."
         },
-        "explain.claudePath": {
+        "ownit.claudePath": {
           "type": "string",
           "default": "",
           "description": "Claude Code executable for the agents. Empty: `claude` from PATH."
         },
-        "explain.coderModel": {
+        "ownit.coderModel": {
           "type": "string",
           "enum": [
             "default",
@@ -197,7 +196,7 @@
           "default": "default",
           "description": "Model for the coder. default: whatever Claude Code is set to."
         },
-        "explain.explainerModel": {
+        "ownit.explainerModel": {
           "type": "string",
           "enum": [
             "default",
@@ -208,7 +207,7 @@
           "default": "default",
           "description": "Model for grill-me, the explainer and the pre-flight check. default: whatever Claude Code is set to."
         },
-        "explain.quizModel": {
+        "ownit.quizModel": {
           "type": "string",
           "enum": [
             "default",
@@ -219,7 +218,7 @@
           "default": "default",
           "description": "Model that prepares each commit's pre-flight check questions in the background. A faster one (sonnet, haiku) has them ready sooner. default: the explainer's model."
         },
-        "explain.you.profile": {
+        "ownit.you.profile": {
           "type": "string",
           "enum": [
             "student",
@@ -236,12 +235,12 @@
           "default": "custom",
           "description": "Who you are, so the explainer pitches its explanations at you. Picking one sets detail and familiarity."
         },
-        "explain.you.about": {
+        "ownit.you.about": {
           "type": "string",
           "default": "",
           "description": "Anything else the explainer should know about you: your background, what you want from explanations."
         },
-        "explain.explainer.detail": {
+        "ownit.explainer.detail": {
           "type": "string",
           "enum": [
             "brief",
@@ -251,7 +250,7 @@
           "default": "standard",
           "description": "How much the explainer says per commit."
         },
-        "explain.explainer.familiarity": {
+        "ownit.explainer.familiarity": {
           "type": "string",
           "enum": [
             "new",
@@ -266,17 +265,17 @@
           "default": "familiar",
           "description": "How well you know this codebase."
         },
-        "explain.explainer.walkthrough": {
+        "ownit.explainer.walkthrough": {
           "type": "boolean",
           "default": true,
           "description": "Walk you through each commit as it comes up (the explanation is posted either way)."
         },
-        "explain.explainer.fullInChat": {
+        "ownit.explainer.fullInChat": {
           "type": "boolean",
           "default": true,
           "description": "Post each commit's full explanation in the Explainer chat. The Review panel always shows a short summary with the impact; the full text stays one click away there."
         },
-        "explain.explainer.summaryStyle": {
+        "ownit.explainer.summaryStyle": {
           "type": "string",
           "enum": ["bullets", "paragraph"],
           "enumDescriptions": ["One bullet per point", "The explanation's opening paragraph as written"],
@@ -288,130 +287,130 @@
     "menus": {
       "view/title": [
         {
-          "command": "explain.steer",
-          "when": "view == explain.commits",
+          "command": "ownit.steer",
+          "when": "view == ownit.commits",
           "group": "navigation@1"
         },
         {
-          "command": "explain.openPlan",
-          "when": "view == explain.commits",
+          "command": "ownit.openPlan",
+          "when": "view == ownit.commits",
           "group": "navigation@2"
         },
         {
-          "command": "explain.launchCoder",
-          "when": "view == explain.commits",
+          "command": "ownit.launchCoder",
+          "when": "view == ownit.commits",
           "group": "navigation@4"
         },
         {
-          "command": "explain.showChat",
-          "when": "view == explain.commits",
+          "command": "ownit.showChat",
+          "when": "view == ownit.commits",
           "group": "navigation@3"
         },
         {
-          "command": "explain.refresh",
-          "when": "view == explain.commits",
+          "command": "ownit.refresh",
+          "when": "view == ownit.commits",
           "group": "navigation@5"
         },
         {
-          "command": "explain.settings",
-          "when": "view == explain.commits",
+          "command": "ownit.settings",
+          "when": "view == ownit.commits",
           "group": "navigation@6"
         },
         {
-          "command": "explain.start",
-          "when": "view == explain.commits",
+          "command": "ownit.start",
+          "when": "view == ownit.commits",
           "group": "1_feature@1"
         },
         {
-          "command": "explain.reportProblem",
-          "when": "view == explain.commits",
+          "command": "ownit.reportProblem",
+          "when": "view == ownit.commits",
           "group": "3_help@1"
         },
         {
-          "command": "explain.selectFeature",
-          "when": "view == explain.commits",
+          "command": "ownit.selectFeature",
+          "when": "view == ownit.commits",
           "group": "1_feature@2"
         },
         {
-          "command": "explain.attest",
-          "when": "view == explain.commits",
+          "command": "ownit.attest",
+          "when": "view == ownit.commits",
           "group": "2_feature@1"
         },
         {
-          "command": "explain.init",
-          "when": "view == explain.commits",
+          "command": "ownit.init",
+          "when": "view == ownit.commits",
           "group": "2_feature@2"
         },
         {
-          "command": "explain.discard",
-          "when": "view == explain.commits",
+          "command": "ownit.discard",
+          "when": "view == ownit.commits",
           "group": "2_feature@3"
         }
       ],
       "comments/commentThread/context": [
         {
-          "command": "explain.replyNote",
+          "command": "ownit.replyNote",
           "group": "inline",
           "when": "commentController == explain-notes"
         },
         {
-          "command": "explain.quizTrue",
+          "command": "ownit.quizTrue",
           "group": "inline@1",
-          "when": "commentController == explain-quiz && commentThread == explainQuiz"
+          "when": "commentController == ownit-quiz && commentThread == explainQuiz"
         },
         {
-          "command": "explain.quizFalse",
+          "command": "ownit.quizFalse",
           "group": "inline@2",
-          "when": "commentController == explain-quiz && commentThread == explainQuiz"
+          "when": "commentController == ownit-quiz && commentThread == explainQuiz"
         },
         {
-          "command": "explain.quizDontKnow",
+          "command": "ownit.quizDontKnow",
           "group": "inline@3",
-          "when": "commentController == explain-quiz && commentThread == explainQuiz"
+          "when": "commentController == ownit-quiz && commentThread == explainQuiz"
         },
         {
-          "command": "explain.selectionReply",
+          "command": "ownit.selectionReply",
           "group": "inline",
-          "when": "commentController == explain-selection"
+          "when": "commentController == ownit-selection"
         }
       ],
       "commandPalette": [
         {
-          "command": "explain.replyNote",
+          "command": "ownit.replyNote",
           "when": "false"
         },
         {
-          "command": "explain.quizTrue",
+          "command": "ownit.quizTrue",
           "when": "false"
         },
         {
-          "command": "explain.quizFalse",
+          "command": "ownit.quizFalse",
           "when": "false"
         },
         {
-          "command": "explain.quizDontKnow",
+          "command": "ownit.quizDontKnow",
           "when": "false"
         },
         {
-          "command": "explain.askAboutSelection",
+          "command": "ownit.askAboutSelection",
           "when": "editorIsOpen"
         },
         {
-          "command": "explain.explainSelection",
+          "command": "ownit.explainSelection",
           "when": "editorIsOpen"
         },
         {
-          "command": "explain.selectionReply",
+          "command": "ownit.selectionReply",
           "when": "false"
         }
       ],
       "editor/context": [
         {
-          "command": "explain.explainSelection",
+          "command": "ownit.explainSelection",
           "group": "explain@1"
         },
         {
-          "command": "explain.askAboutSelection",
+          "command": "ownit.askAboutSelection",
           "group": "explain@2"
         }
       ]

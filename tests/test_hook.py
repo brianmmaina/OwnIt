@@ -1,4 +1,4 @@
-"""`explain hook` (PreToolUse) and `explain init`."""
+"""`ownit hook` (PreToolUse) and `ownit init`."""
 
 import io
 import json
@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from explain import install, scoping, state
-from explain.cli import main
-from explain.gitops import GitRepo
 from helpers import git, init_repo
+from ownit import install, scoping, state
+from ownit.cli import main
+from ownit.gitops import GitRepo
 
 PLAN = (Path(__file__).resolve().parents[1] / "fixtures" / "plan.md").read_text(encoding="utf-8")
 
@@ -31,8 +31,8 @@ def bash(command: str, cwd) -> dict:
 def started(tmp_path, monkeypatch, capsys):
     path = init_repo(tmp_path / "repo")
     git(path, "commit", "-q", "--allow-empty", "-m", "base")
-    (path / ".explain").mkdir()
-    (path / ".explain" / "config.json").write_text('{"integration_branch": "main"}')
+    (path / ".ownit").mkdir()
+    (path / ".ownit" / "config.json").write_text('{"integration_branch": "main"}')
     monkeypatch.chdir(path)
     main(["start", "tags", "--json"])
     capsys.readouterr()
@@ -41,8 +41,8 @@ def started(tmp_path, monkeypatch, capsys):
     return Path(shared)
 
 
-@pytest.mark.parametrize("command", ["explain verdict abc approve", "cd x && explain  attest --interview passed",
-                                     "explain seed tags --json", "explain profile --set domain-science"])
+@pytest.mark.parametrize("command", ["ownit verdict abc approve", "cd x && ownit  attest --interview passed",
+                                     "ownit seed tags --json", "ownit profile --set domain-science"])
 def test_agents_cannot_record_verdicts(monkeypatch, capsys, tmp_path, command):
     decision = hook(monkeypatch, capsys, bash(command, tmp_path))
     assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -67,8 +67,8 @@ def test_explain_next_passes_and_other_sessions_are_not_stopped(monkeypatch, cap
     work = started / state.WORKTREE_DIR
     hook(monkeypatch, capsys, bash("ls", work))
     scoping.add_entry(str(started), "steer", "go", "me@x")
-    assert hook(monkeypatch, capsys, bash("explain next --json", work)) is None
-    main_checkout = started.parents[2]  # .git/explain/tags -> repo
+    assert hook(monkeypatch, capsys, bash("ownit next --json", work)) is None
+    main_checkout = started.parents[2]  # .git/ownit/tags -> repo
     assert hook(monkeypatch, capsys, bash("ls", main_checkout)) is None
 
 
@@ -97,7 +97,7 @@ def test_init_takes_out_the_old_after_tool_hook(tmp_path):
     (repo / ".claude" / "settings.json").write_text(json.dumps(old))
     install.run_init(repo)
     settings = json.loads((repo / ".claude" / "settings.json").read_text())
-    assert settings["hooks"]["PostToolUse"] == [mine]  # only Explain's own entry goes
+    assert settings["hooks"]["PostToolUse"] == [mine]  # only OwnIt's own entry goes
     (repo / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"PostToolUse": [install.HOOK]}}))
     install.run_init(repo)
     assert "PostToolUse" not in json.loads((repo / ".claude" / "settings.json").read_text())["hooks"]
@@ -122,9 +122,9 @@ def test_init_writes_and_merges(tmp_path):
     settings = json.loads((repo / ".claude" / "settings.json").read_text())
     assert settings["model"] == "opus"
     assert settings["hooks"]["PreToolUse"] == [install.HOOK]
-    assert json.loads((repo / ".explain" / "config.json").read_text())["integration_branch"] == "main"
-    assert (repo / ".claude" / "skills" / "explain-code" / "SKILL.md").exists()
-    assert (repo / ".claude" / "skills" / "explain-review" / "docs" / "pre-flight-check.md").exists()  # docs travel too
+    assert json.loads((repo / ".ownit" / "config.json").read_text())["integration_branch"] == "main"
+    assert (repo / ".claude" / "skills" / "ownit-code" / "SKILL.md").exists()
+    assert (repo / ".claude" / "skills" / "ownit-review" / "docs" / "pre-flight-check.md").exists()  # docs travel too
     assert len(written) == 2 + sum(len(install.skill_files(name)) for name in install.SKILLS)
     assert settings["permissions"]["allow"] == list(install.ALLOW)
     assert set(settings["hooks"]) == set(install.HOOK_EVENTS)
@@ -166,7 +166,7 @@ def test_the_banner_names_the_command_the_coder_is_asking_about(monkeypatch, cap
     assert waiting["tool"] == "Bash" and waiting["command"] == "pip install pyyaml"
 
 
-@pytest.mark.parametrize("command", ["explain discard tags", "explain allow 'Bash(rm:*)'"])
+@pytest.mark.parametrize("command", ["ownit discard tags", "ownit allow 'Bash(rm:*)'"])
 def test_agents_cannot_discard_or_widen_their_own_permissions(monkeypatch, capsys, tmp_path, command):
     assert hook(monkeypatch, capsys, bash(command, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"
 
@@ -199,8 +199,8 @@ def test_discard_removes_everything(monkeypatch, capsys, started):
     repo = GitRepo(str(started.parents[2]))
     assert main(["discard", "tags", "--json"]) == 0
     assert not started.exists()
-    assert repo.git("rev-parse", "--verify", "-q", "refs/heads/explain/tags", check=False).returncode != 0
-    assert repo.git("rev-parse", "--verify", "-q", "refs/heads/explain-work/tags", check=False).returncode != 0
+    assert repo.git("rev-parse", "--verify", "-q", "refs/heads/ownit/tags", check=False).returncode != 0
+    assert repo.git("rev-parse", "--verify", "-q", "refs/heads/ownit-work/tags", check=False).returncode != 0
     assert main(["discard", "tags", "--json"]) == 2
     assert main(["start", "tags", "--json"]) == 0  # the name is free again
 
@@ -226,15 +226,15 @@ def test_a_stopped_coder_is_marked_idle_until_it_moves(monkeypatch, capsys, star
     assert not state.coder_idle(repo, "tags")
     hook(monkeypatch, capsys, {"hook_event_name": "Stop", "cwd": work})
     hook(monkeypatch, capsys, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                               "tool_input": {"command": "explain next --json"}, "cwd": work})
+                               "tool_input": {"command": "ownit next --json"}, "cwd": work})
     assert not state.coder_idle(repo, "tags")
 
 
 @pytest.mark.parametrize("command", [
-    "cd /c/repo && echo 'summary' | explain spec --feature test --json",
-    "cd /c/repo && python -m explain profile --json",
-    "printf x | explain plan save --feature test --json",
-    "py -3 -m explain status --json",
+    "cd /c/repo && echo 'summary' | ownit spec --feature test --json",
+    "cd /c/repo && python -m ownit profile --json",
+    "printf x | ownit plan save --feature test --json",
+    "py -3 -m ownit status --json",
 ])
 def test_wrapped_explain_commands_get_told_how_to_run_them(monkeypatch, capsys, tmp_path, command):
     payload = {**bash(command, tmp_path), "permission_mode": "dontAsk"}
@@ -244,9 +244,9 @@ def test_wrapped_explain_commands_get_told_how_to_run_them(monkeypatch, capsys, 
 
 
 def test_plain_explain_commands_and_the_coder_are_left_alone(monkeypatch, capsys, tmp_path):
-    plain = "explain spec --feature test --json <<'SPEC'\nThe engineer's summary | with a pipe in it\nSPEC"
+    plain = "ownit spec --feature test --json <<'SPEC'\nThe engineer's summary | with a pipe in it\nSPEC"
     assert hook(monkeypatch, capsys, {**bash(plain, tmp_path), "permission_mode": "dontAsk"}) is None
-    wrapped = "cd x && explain status --json"
+    wrapped = "cd x && ownit status --json"
     assert hook(monkeypatch, capsys, {**bash(wrapped, tmp_path), "permission_mode": "acceptEdits"}) is None
 
 
@@ -257,28 +257,69 @@ def test_init_replaces_explains_old_grill_me_but_not_an_own_one(tmp_path):
     old.parent.mkdir(parents=True)
     old.write_text("---\nname: grill-me\n---\nHand it over with `explain plan save --feature f --json`.\n")
     install.run_init(repo)
-    assert not old.exists() and (repo / ".claude" / "skills" / "explain-grill-me" / "SKILL.md").exists()
+    assert not old.exists() and (repo / ".claude" / "skills" / "ownit-grill-me" / "SKILL.md").exists()
     old.parent.mkdir(parents=True, exist_ok=True)
     old.write_text("---\nname: grill-me\n---\nInterview the user relentlessly.\n")  # the engineer's own skill
     install.run_init(repo)
     assert old.exists()
 
 
+def test_init_upgrades_a_repository_set_up_by_explain(tmp_path):
+    """OwnIt was called Explain: its config dir, hook, allow rules, skills and notes move to the new names."""
+    repo = init_repo(tmp_path / "repo")
+    (repo / ".explain").mkdir()
+    (repo / ".explain" / "config.json").write_text('{"integration_branch": "main", "max_unverified": 3}')
+    (repo / ".explain" / "profile.md").write_text("# Repo profile\n")
+    old_hook = {"matcher": "*", "hooks": [{"type": "command", "command": "explain hook"}]}
+    mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "my-linter"}]}
+    (repo / ".claude").mkdir()
+    (repo / ".claude" / "settings.json").write_text(json.dumps({
+        "hooks": {"PreToolUse": [old_hook, mine], "Stop": [{"hooks": old_hook["hooks"]}]},
+        "permissions": {"allow": ["Bash(explain next:*)", "Bash(make:*)"]}}))
+    for name in ("explain-code", "explain-review"):
+        (repo / ".claude" / "skills" / name / "docs").mkdir(parents=True)
+        (repo / ".claude" / "skills" / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n")
+        (repo / ".claude" / "skills" / name / "docs" / "README.md").write_text("old docs\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "set up by Explain")
+    git(repo, "notes", "--ref", "refs/notes/explain", "add", "-m", "review record", "HEAD")
+
+    install.run_init(repo)
+    assert not (repo / ".explain").exists()
+    assert json.loads((repo / ".ownit" / "config.json").read_text())["max_unverified"] == 3  # kept, not rewritten
+    assert (repo / ".ownit" / "profile.md").exists()
+    settings = json.loads((repo / ".claude" / "settings.json").read_text())
+    assert settings["hooks"]["PreToolUse"] == [mine, install.HOOK]
+    assert settings["hooks"]["Stop"] == [install.HOOK_EVENTS["Stop"]]
+    assert "Bash(explain next:*)" not in settings["permissions"]["allow"]
+    assert "Bash(make:*)" in settings["permissions"]["allow"]
+    assert not (repo / ".claude" / "skills" / "explain-code").exists()
+    assert not (repo / ".claude" / "skills" / "explain-review").exists()
+    assert git(repo, "notes", "--ref", "refs/notes/ownit", "show", "HEAD").stdout.strip() == "review record"
+
+    assert install.commit_setup(repo)
+    tracked = git(repo, "ls-files").stdout.split()
+    assert ".ownit/config.json" in tracked and ".ownit/profile.md" in tracked
+    assert not any(p.startswith((".explain/", ".claude/skills/explain-")) for p in tracked)
+    install.run_init(repo)  # again: nothing left to move
+    assert install.commit_setup(repo) is None
+
+
 def test_a_plan_that_mentions_engineer_commands_can_be_saved(monkeypatch, capsys, tmp_path):
-    plan = ("explain plan save --feature test --json <<'PLAN'\n"
-            "acceptance: the coder cannot run explain verdict or explain seed\nPLAN")
+    plan = ("ownit plan save --feature test --json <<'PLAN'\n"
+            "acceptance: the coder cannot run ownit verdict or ownit seed\nPLAN")
     assert hook(monkeypatch, capsys, {**bash(plan, tmp_path), "permission_mode": "dontAsk"}) is None
-    hidden = "bash <<'X'\nexplain verdict abc approve\nX"  # a heredoc that runs is still checked whole
+    hidden = "bash <<'X'\nownit verdict abc approve\nX"  # a heredoc that runs is still checked whole
     assert hook(monkeypatch, capsys, bash(hidden, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"
-    chained = "explain plan save --json <<'PLAN'\nx\nPLAN\nexplain verdict abc approve"  # nothing may follow
+    chained = "ownit plan save --json <<'PLAN'\nx\nPLAN\nownit verdict abc approve"  # nothing may follow
     assert hook(monkeypatch, capsys, bash(chained, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"
-    sneaky = "explain plan save --json <<'P'\nx\nP\nexplain verdict abc approve\nP"  # the heredoc ends at the first P
+    sneaky = "ownit plan save --json <<'P'\nx\nP\nownit verdict abc approve\nP"  # the heredoc ends at the first P
     assert hook(monkeypatch, capsys, bash(sneaky, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-@pytest.mark.parametrize("command", ["explain quiz abc --result pass --summary ok --json",
-                                     "explain explanation abc --json", "explain engineer --kind solid --text x",
-                                     "explain interview --assessment pass --summary ok"])
+@pytest.mark.parametrize("command", ["ownit quiz abc --result pass --summary ok --json",
+                                     "ownit explanation abc --json", "ownit engineer --kind solid --text x",
+                                     "ownit interview --assessment pass --summary ok"])
 def test_the_coder_cannot_record_the_explainers_records(monkeypatch, capsys, started, command):
     work = started / state.WORKTREE_DIR
     decision = hook(monkeypatch, capsys, bash(command, work))["hookSpecificOutput"]

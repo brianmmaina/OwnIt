@@ -1,4 +1,4 @@
-"""Scratch-repo helpers shared across Explain tests."""
+"""Scratch-repo helpers shared across OwnIt tests."""
 
 import subprocess
 

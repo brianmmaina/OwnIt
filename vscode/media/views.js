@@ -1,4 +1,4 @@
-// Explain's webviews: the Commits and Review sidebar views, the Explainer chat and Settings. The extension posts
+// OwnIt's webviews: the Commits and Review sidebar views, the Explainer chat and Settings. The extension posts
 // each its whole state; this file draws it and posts back what was clicked. No framework: the views are small, and the graph keeps its SVG nodes between updates
 // so commits slide from A's lane to B's when approved and fade out when rejected.
 (function () {
@@ -19,7 +19,7 @@
   // [data-cmd] links and buttons run that explain.<name> command.
   const commands = (root) => root.querySelectorAll("[data-cmd]").forEach((el) =>
     el.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: el.dataset.cmd }); }));
-  // What Explain needs on this machine (the setup screen and Settings): a row each, with its fix and setup button.
+  // What OwnIt needs on this machine (the setup screen and Settings): a row each, with its fix and setup button.
   const requirements = (list) => `${(list || []).map((r) => `<div class="req"><span class="${r.ok ? "green-text" : "error"}">${r.ok ? "✓" : "✕"}</span>
       <b>${esc(r.name)}</b> <span class="muted small">${esc(r.detail)}</span>${r.ok ? "" : `<div class="small">${esc(r.fix)}</div>`}
       ${!r.ok && r.install ? `<div class="actions"><button class="install" data-name="${esc(r.name)}" title="${esc(r.install)}">${esc(r.action || `Install ${r.name}`)}</button></div>` : ""}</div>`).join("")}
@@ -187,19 +187,19 @@
   let startStep = "choose";
   let pickedProfile;
 
-  // The open folder is not a git repository (or has no commit yet): Explain cannot start until it is.
+  // The open folder is not a git repository (or has no commit yet): OwnIt cannot start until it is.
   function noRepo(state) {
     graph = undefined;
     app.innerHTML = state.folder ? `<div class="form">
         <div class="heading">This folder is not a git repository</div>
-        <p>Explain works on git branches, so it needs a repository with at least one commit.
+        <p>OwnIt works on git branches, so it needs a repository with at least one commit.
           <span class="muted">${esc(state.folder)}</span></p>
         <p class="muted small">If this project is a repository inside a subfolder, open that folder instead
           (File &gt; Open Folder).</p>
         <p class="small">To start one here, run <code>git init</code> and make a first commit in the terminal, then
           reload the window.</p></div>`
       : `<div class="form"><div class="heading">Open a folder</div>
-        <p>Open the folder of a git repository (File &gt; Open Folder) to use Explain.</p></div>`;
+        <p>Open the folder of a git repository (File &gt; Open Folder) to use OwnIt.</p></div>`;
     commands(app);
   }
 
@@ -215,10 +215,10 @@
     const missingBanner = (state.missing || []).length ? `<div class="banner missing"><div><b>Missing: ${state.missing.map((m) => esc(m.name)).join(", ")}</b>
         <div class="small">${esc(state.missing[0].fix)}</div></div><div class="banner-actions">${state.missing.some((m) => m.install) ? `<button data-cmd="installMissing">Install</button>` : ""}<button class="secondary" data-cmd="settings">Open Settings</button></div></div>` : "";
 
-    // First run: nothing starts until what Explain needs is there. One row per requirement, each with its fix.
+    // First run: nothing starts until what OwnIt needs is there. One row per requirement, each with its fix.
     if ((state.missing || []).length) {
-      app.innerHTML = `<div class="form"><div class="heading">Set up Explain</div>
-        <p class="muted small">Explain needs these on this machine. Each button runs its setup in a terminal you can watch.</p>
+      app.innerHTML = `<div class="form"><div class="heading">Set up OwnIt</div>
+        <p class="muted small">OwnIt needs these on this machine. Each button runs its setup in a terminal you can watch.</p>
         ${requirements(state.requirements)}</div>`;
       wireRequirements(app);
       return;
@@ -227,7 +227,7 @@
     if (!config.initialized) {
       app.innerHTML = `${missingBanner}<div class="form">
         <div class="heading">Set up this repository</div>
-        <p>Explain is not set up here yet. Setting up writes <code>.explain/config.json</code>, adds Explain's hook to
+        <p>OwnIt is not set up here yet. Setting up writes <code>.ownit/config.json</code>, adds OwnIt's hook to
           <code>.claude/settings.json</code> and copies its skills to <code>.claude/skills/</code>, then <b>commits</b>
           those files, because the coder's worktree only gets committed setup. Nothing is pushed.</p>
         <p class="muted small">Pull requests will target <b>${esc(config.target.name || "no branch found")}</b>
@@ -324,7 +324,7 @@
   // Settings: an editor tab opened from the gear on the Commits view.
   function drawSettings(state) {
     if (state.type === "error") {
-      app.innerHTML = `<div class="settings"><h2>Explain Settings</h2><p class="error">${esc(state.message)}</p></div>`;
+      app.innerHTML = `<div class="settings"><h2>OwnIt Settings</h2><p class="error">${esc(state.message)}</p></div>`;
       return;
     }
     const { config, profile } = state;
@@ -334,8 +334,8 @@
     const profiles = profile.choices.map((p) => `<label class="choice"><input type="radio" name="profile" value="${esc(p.id)}"
         ${p.id === profile.id && profile.configured ? "checked" : ""}><span><b>${esc(p.id)}</b><br><span class="muted">${esc(p.summary)}</span></span></label>`).join("");
     app.innerHTML = `<div class="settings">
-      <h2>Explain Settings</h2>
-      <p class="muted">Saved to this repository's <code>.explain/</code>. <a href="#" class="open-config">Open config.json</a></p>
+      <h2>OwnIt Settings</h2>
+      <p class="muted">Saved to this repository's <code>.ownit/</code>. <a href="#" class="open-config">Open config.json</a></p>
       <div class="setting">
         <div class="heading">Repository</div>
         ${config.initialized ? `<p>Set up <span class="tag green">ready</span></p>`
@@ -648,7 +648,7 @@
     app.querySelector(".timeline-link")?.addEventListener("click", (e) => { e.preventDefault(); showTimeline = true; drawReview(state); });
     app.querySelector(".try")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "tryCode", sha: show.commit }); });
     app.querySelector(".show-chat")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "jumpTo", sha: show.commit }); });
-    app.querySelector(".explain-again")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: "explainAgain" }); });
+    app.querySelector(".ownit-again")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: "explainAgain" }); });
     app.querySelector(".open-all")?.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); post({ type: "openAll" }); });
     const box = app.querySelector(".note-box");
     const area = box?.querySelector("textarea");
@@ -804,7 +804,7 @@
   const REASONS = [["misread-plan", "misread the plan"], ["approach", "wrong approach"], ["bug", "bug"],
     ["scope", "out of scope"], ["quality", "quality"], ["other", "other"]];
 
-  // Tests run at this commit (explain test) and the explainer's acceptance check, as two chips.
+  // Tests run at this commit (ownit test) and the explainer's acceptance check, as two chips.
   function checks(show, testing) {
     const out = [];
     const t = show.tests_run;
@@ -983,7 +983,7 @@
           ${f.current ? `<span class="tag">open</span>` : `<a href="#" class="rail-switch" data-feature="${esc(f.name)}" title="Make this the feature the Review panel and the chat work on">switch</a>`}</div>
         ${f.chats.map((ch) => item({ kind: "stored", feature: f.name, chat: ch.chat, live: f.current && ch.chat !== "history" }, ch.title,
           ch.count ? String(ch.count) : "")).join("")}</div>`).join("")
-        : `<div class="muted small rail-empty">No features yet. Start one from the Explain sidebar.</div>`}`;
+        : `<div class="muted small rail-empty">No features yet. Start one from the OwnIt sidebar.</div>`}`;
     chat.rail.querySelector(".new-chat").addEventListener("click", () => post({ type: "newChat" }));
     chat.rail.querySelectorAll(".rail-item").forEach((el) => el.addEventListener("click", (e) => {
       if (e.target.closest(".rail-del")) return;
@@ -1030,7 +1030,7 @@
     }));
   }
 
-  // --- Chat cards: fenced blocks in the explainer's messages that the chat draws as UI (explain-review "Chat cards").
+  // --- Chat cards: fenced blocks in the explainer's messages that the chat draws as UI (ownit-review "Chat cards").
 
   const revealed = new Set(); // check questions the engineer opened, by text, so a redraw keeps them open
   function cards(bubble, state, live) {

@@ -2,10 +2,10 @@
 
 Every sprint's Friday test runs against this fixture: a small notes CLI, a 6-step plan that adds tags to it,
 and the commits a scripted coder makes for each step. Three of those commits contain seeded problems that
-Explain has to catch.
+OwnIt has to catch.
 
 ```bash
-python fixtures/build.py /tmp/notes            # base on main + steps #0..#5 on explain/work/tags
+python fixtures/build.py /tmp/notes            # base on main + steps #0..#5 on ownit/work/tags
 python fixtures/build.py /tmp/notes --steps 0  # base only: what grill-me sees
 ```
 
@@ -13,7 +13,7 @@ python fixtures/build.py /tmp/notes --steps 0  # base only: what grill-me sees
 | --- | --- |
 | `notes-app/` | The app before the feature: `notes add`, `notes list`, JSON storage format v1, passing tests |
 | `plan.md` | The 6-step plan in the `docs/CONTRACT.md` format. It's committed at the repo root with the base |
-| `steps/<n>/` | The files the scripted coder writes for step `#n`, copied over the tree and committed with `Explain-Step: #n` |
+| `steps/<n>/` | The files the scripted coder writes for step `#n`, copied over the tree and committed with `OwnIt-Step: #n` |
 | `build.py` | Builds the repo. The SHAs are deterministic, so tests can name commits |
 
 ## Steps
@@ -44,4 +44,4 @@ really there.
    moves `DEFAULT_PATH` from `~/.notes.json` to `~/.notes/notes.json`, which silently hides existing users' notes,
    and the README still names the old path. The explainer must flag this as a `deviation` (FR-13).
 
-Step #4 declares `risk: schema`, so the explain-review skill treats its commit as large (it gets a walkthrough check question).
+Step #4 declares `risk: schema`, so the ownit-review skill treats its commit as large (it gets a walkthrough check question).

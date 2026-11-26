@@ -1,9 +1,9 @@
-// The bundled core: the VSIX carries the Python package (core/explain) and the skills (skills/), so the
+// The bundled core: the VSIX carries the Python package (core/ownit) and the skills (skills/), so the
 // extension works in any repository without `pip install`. The core is standard library only, so any Python 3.10+
-// runs it. On activation this finds that Python and writes two tiny `explain` launchers (cmd and sh) into the
+// runs it. On activation this finds that Python and writes two tiny `ownit` launchers (cmd and sh) into the
 // extension's storage, then puts them first on PATH: for the CLI calls the panel makes, for the agents it spawns,
 // and (through the terminal environment) for the coder and the hooks Claude Code runs. Setting
-// `explain.pythonPath` still overrides all of this, for working on the core itself.
+// `ownit.pythonPath` still overrides all of this, for working on the core itself.
 import { execFile } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
@@ -36,7 +36,7 @@ async function version(cmd: string, args: string[]): Promise<string | null> {
 
 /** Claude Code's command and models (Settings page; VS Code user settings). "default" leaves the choice to it. */
 export function agent(): { command: string; coderModel: string | null; explainerModel: string | null; quizModel: string | null } {
-  const cfg = vscode.workspace.getConfiguration("explain");
+  const cfg = vscode.workspace.getConfiguration("ownit");
   const model = (key: string) => {
     const value = cfg.get<string>(key) || "default";
     return value === "default" ? null : value;
@@ -62,7 +62,7 @@ export const PROFILES: Record<string, { detail: string; familiarity: string; lab
 
 /** The engineer's explainer preferences (VS Code user settings, the Settings page's "You and the explainer"). */
 export function you(): You {
-  const cfg = vscode.workspace.getConfiguration("explain");
+  const cfg = vscode.workspace.getConfiguration("ownit");
   return {
     profile: cfg.get<string>("you.profile") || "custom",
     about: cfg.get<string>("you.about") || "",
@@ -78,8 +78,8 @@ export function you(): You {
 export function aboutEngineer(prefs: You = you()): string {
   const detail = {
     brief: "Keep explanations and walkthroughs short: the key change, the one place to look, the main risk.",
-    standard: "Explain at a normal depth.",
-    detailed: "Explain in detail: spell out the reasoning, define terms, and show the before and after.",
+    standard: "OwnIt at a normal depth.",
+    detailed: "OwnIt in detail: spell out the reasoning, define terms, and show the before and after.",
   }[prefs.detail] ?? "";
   const familiarity = {
     new: "They are new to this codebase: say where things live and how the parts connect before the details.",
@@ -121,8 +121,8 @@ async function installCommand(name: string): Promise<string | undefined> {
  * is the sidebar's job (its "Open a folder" and "not a git repository" screens), not a missing requirement. */
 export async function check(): Promise<Requirement[]> {
   const out: Requirement[] = [];
-  // Bundled core, else explain.pythonPath, else (a dev checkout, `explain` from PATH) the first Python 3.10+ on PATH.
-  const python = core?.python ?? (vscode.workspace.getConfiguration("explain").get<string>("pythonPath") || await findPython());
+  // Bundled core, else ownit.pythonPath, else (a dev checkout, `ownit` from PATH) the first Python 3.10+ on PATH.
+  const python = core?.python ?? (vscode.workspace.getConfiguration("ownit").get<string>("pythonPath") || await findPython());
   const pyVersion = python ? await version(python, ["--version"]) : null;
   out.push({ name: "Python 3.10+", ok: !!pyVersion, detail: pyVersion ? `${pyVersion} (${python})` : "not found",
     fix: "Install Python 3.10 or newer from python.org and make sure python (or py) is on PATH, then reload the window." });
@@ -133,7 +133,7 @@ export async function check(): Promise<Requirement[]> {
   const claudeVersion = await version(command, ["--version"]);
   out.push({ name: "Claude Code", ok: !!claudeVersion, detail: claudeVersion ? `${claudeVersion} (${command})` : `${command} not found`,
     fix: "Install Claude Code (npm install -g @anthropic-ai/claude-code, or the native installer), sign in once with `claude`, " +
-      "or set its path in Explain Settings." });
+      "or set its path in OwnIt Settings." });
   if (claudeVersion) {
     // `claude auth status` prints {"loggedIn": …}; an older Claude Code without it is taken as signed in.
     const auth = await output(command, ["auth", "status"]);
@@ -189,24 +189,24 @@ async function findPython(): Promise<string | null> {
 /** Sets up the bundled core, or returns null when the VSIX has none (a dev checkout) or a pythonPath is set. */
 export async function setup(context: vscode.ExtensionContext): Promise<Core> {
   const pythonPath = path.join(context.extensionPath, "core");
-  if (vscode.workspace.getConfiguration("explain").get<string>("pythonPath") || !fs.existsSync(path.join(pythonPath, "explain"))) {
+  if (vscode.workspace.getConfiguration("ownit").get<string>("pythonPath") || !fs.existsSync(path.join(pythonPath, "ownit"))) {
     return null;
   }
   const python = await findPython();
   if (!python) {
-    vscode.window.showErrorMessage("Explain needs Python 3.10 or newer on PATH (python, python3 or py).");
+    vscode.window.showErrorMessage("OwnIt needs Python 3.10 or newer on PATH (python, python3 or py).");
     return null;
   }
   const bin = path.join(context.globalStorageUri.fsPath, "bin");
   fs.mkdirSync(bin, { recursive: true });
   const slash = (p: string) => p.replace(/\\/g, "/");
-  fs.writeFileSync(path.join(bin, "explain.cmd"),
-    `@echo off\r\nset "PYTHONPATH=${pythonPath}"\r\nset "PYTHONUTF8=1"\r\n"${python}" -m explain %*\r\n`);
-  fs.writeFileSync(path.join(bin, "explain"),
-    `#!/bin/sh\nPYTHONUTF8=1 PYTHONPATH='${slash(pythonPath)}' exec '${slash(python)}' -m explain "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "ownit.cmd"),
+    `@echo off\r\nset "PYTHONPATH=${pythonPath}"\r\nset "PYTHONUTF8=1"\r\n"${python}" -m ownit %*\r\n`);
+  fs.writeFileSync(path.join(bin, "ownit"),
+    `#!/bin/sh\nPYTHONUTF8=1 PYTHONPATH='${slash(pythonPath)}' exec '${slash(python)}' -m ownit "$@"\n`, { mode: 0o755 });
   const env = context.environmentVariableCollection;
   env.prepend("PATH", bin + path.delimiter);
-  env.description = "Puts Explain's `explain` command on PATH for the coder and its hooks.";
+  env.description = "Puts OwnIt's `ownit` command on PATH for the coder and its hooks.";
   process.env.PATH = bin + path.delimiter + (process.env.PATH ?? ""); // the agents the panel spawns
   core = { python, pythonPath, bin };
   return core;

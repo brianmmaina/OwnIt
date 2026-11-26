@@ -3,7 +3,7 @@
 import * as crypto from "crypto";
 import * as vscode from "vscode";
 
-const CHAT_VIEW = "explain.chat";
+const CHAT_VIEW = "ownit.chat";
 
 /** The editor group the Explainer chat sits in, if it is open. */
 function chatGroup(): vscode.TabGroup | undefined {
@@ -57,7 +57,7 @@ export class View implements vscode.WebviewViewProvider {
     return { post: (state) => this.post({ ...state, pane: name }, name), reveal: () => this.reveal() };
   }
 
-  /** The number on the Explain icon in the activity bar (0 hides it). */
+  /** The number on the OwnIt icon in the activity bar (0 hides it). */
   badge(value: number, tooltip: string): void {
     if (this.view) {
       this.view.badge = value ? { value, tooltip } : undefined;
@@ -112,7 +112,7 @@ export class ChatPanel {
   }
 }
 
-/** Explain's settings as an editor tab (the gear on the Commits view). */
+/** OwnIt's settings as an editor tab (the gear on the Commits view). */
 export class SettingsPanel {
   private panel?: vscode.WebviewPanel;
   private last?: unknown;
@@ -134,7 +134,7 @@ export class SettingsPanel {
       return;
     }
     const media = vscode.Uri.joinPath(this.extensionUri, "media");
-    this.panel = vscode.window.createWebviewPanel("explain.settings", "Explain Settings", await filesColumn(),
+    this.panel = vscode.window.createWebviewPanel("ownit.settings", "OwnIt Settings", await filesColumn(),
       { enableScripts: true, localResourceRoots: [media] });
     this.panel.iconPath = vscode.Uri.joinPath(media, "icon.png");
     attach(this.panel.webview, this.extensionUri, "settings", () => this.last, this.onMessage);

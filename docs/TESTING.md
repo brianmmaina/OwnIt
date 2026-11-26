@@ -1,4 +1,4 @@
-# Testing Explain
+# Testing OwnIt
 
 There are four layers of tests. The first three are automated; the fourth is a person in VS Code.
 
@@ -27,7 +27,7 @@ core shows up here after re-running it.
 ## Manual walkthrough
 
 Use this before a release, after a large merge, and as the script for a demo recording. Press F5 in VS Code
-(launch config "Explain panel (dev)") and open a scratch copy of `fixtures/notes-app` that is a git repository:
+(launch config "OwnIt panel (dev)") and open a scratch copy of `fixtures/notes-app` that is a git repository:
 
 ```bash
 cp -R fixtures/notes-app /tmp/notes && cd /tmp/notes && git init -q -b main && git add -A && git commit -qm "notes app"
@@ -36,10 +36,10 @@ cp -R fixtures/notes-app /tmp/notes && cd /tmp/notes && git init -q -b main && g
 Tick each item, and write down anything that breaks with what you clicked and what you saw.
 
 **Setup**
-- [ ] The Explain icon is in the activity bar and the sidebar opens on its own.
+- [ ] The OwnIt icon is in the activity bar and the sidebar opens on its own.
 - [ ] Settings lists Python, Git and Claude Code with a tick or an install button.
-- [ ] "Set up this repository" writes `.explain/config.json`, the hook in `.claude/settings.json` and the skills, and commits them.
-- [ ] Picking an interview profile saves it (`.explain/profile.md`).
+- [ ] "Set up this repository" writes `.ownit/config.json`, the hook in `.claude/settings.json` and the skills, and commits them.
+- [ ] Picking an interview profile saves it (`.ownit/profile.md`).
 
 **Planning**
 - [ ] Start a feature: the planning chat opens and grill-me asks one question about the codebase, then a few about the feature.

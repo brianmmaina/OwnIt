@@ -2,12 +2,12 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Explain panel (dev)",
+      "name": "OwnIt panel (dev)",
       "type": "extensionHost",
       "request": "launch",
       "args": ["--extensionDevelopmentPath=${workspaceFolder}/vscode"],
       "outFiles": ["${workspaceFolder}/vscode/dist/**/*.js"],
-      "preLaunchTask": "explain: compile extension"
+      "preLaunchTask": "ownit: compile extension"
     }
   ]
 }

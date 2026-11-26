@@ -10,15 +10,15 @@ export const ALLOWED = [
   "Read",
   "Grep",
   "Glob",
-  "Bash(explain status:*)",
-  "Bash(explain show:*)",
-  "Bash(explain explanation:*)",
-  "Bash(explain interview:*)",
-  "Bash(explain quiz:*)",
-  "Bash(explain quiz-misses:*)",
-  "Bash(explain quiz-log:*)",
-  "Bash(explain test:*)",
-  "Bash(explain engineer:*)",
+  "Bash(ownit status:*)",
+  "Bash(ownit show:*)",
+  "Bash(ownit explanation:*)",
+  "Bash(ownit interview:*)",
+  "Bash(ownit quiz:*)",
+  "Bash(ownit quiz-misses:*)",
+  "Bash(ownit quiz-log:*)",
+  "Bash(ownit test:*)",
+  "Bash(ownit engineer:*)",
   "Bash(git show:*)",
   "Bash(git log:*)",
   "Bash(git diff:*)",
@@ -26,16 +26,16 @@ export const ALLOWED = [
 ];
 
 /** grill-me, before the gate: reads the codebase and hands the spec and plan to the core. It cannot write files,
- * and the hook keeps it off `explain seed` and `explain profile --set` (the engineer's). */
+ * and the hook keeps it off `ownit seed` and `ownit profile --set` (the engineer's). */
 export const PLANNER_ALLOWED = [
   "Read",
   "Grep",
   "Glob",
-  "Bash(explain profile:*)",
-  "Bash(explain spec:*)",
-  "Bash(explain plan save:*)",
-  "Bash(explain plan check:*)",
-  "Bash(explain plan show:*)",
+  "Bash(ownit profile:*)",
+  "Bash(ownit spec:*)",
+  "Bash(ownit plan save:*)",
+  "Bash(ownit plan check:*)",
+  "Bash(ownit plan show:*)",
   "Bash(git log:*)",
   "Bash(git ls-files:*)",
   "Bash(git show:*)",
@@ -50,7 +50,7 @@ export type Role = "planner" | "explainer" | "writer" | "quizzer" | "general";
 /** workspaceState key of an agent's session or chat. The explainer's keep their old names; a general chat (no
  * feature) is stored under its own id in place of the feature. */
 export function chatKey(what: "session" | "chat", feature: string | undefined, role: Role): string {
-  return role === "explainer" ? `explain.${what}.${feature}` : `explain.${what}.${role === "planner" ? "plan" : role}.${feature}`;
+  return role === "explainer" ? `ownit.${what}.${feature}` : `ownit.${what}.${role === "planner" ? "plan" : role}.${feature}`;
 }
 
 import { describeProgress, Message, newProgress, parseEvent, Progress, trackProgress } from "./events";
@@ -163,14 +163,14 @@ export class Explainer {
       this.changed.fire();
     } else if (role === "planner") {
       this.push({ role: "info", text: `Planning ${feature} with grill-me.` });
-      this.write(`/explain-grill-me ${feature}`, { label: "Starting the interview…" });
+      this.write(`/ownit-grill-me ${feature}`, { label: "Starting the interview…" });
     } else if (role === "general") {
       this.push({ role: "info", text: "New chat. Ask anything about this repository; no feature is running." });
     } else if (role === "writer" || role === "quizzer") {
-      this.write(`/explain-review ${feature}`, { quiet: true, label: "Getting ready…" });
+      this.write(`/ownit-review ${feature}`, { quiet: true, label: "Getting ready…" });
     } else {
       this.push({ role: "info", text: `Explainer started for ${feature}.` });
-      this.write(`/explain-review ${feature}`, { quiet: true, label: "Getting ready…" });
+      this.write(`/ownit-review ${feature}`, { quiet: true, label: "Getting ready…" });
     }
   }
 
@@ -225,7 +225,7 @@ export class Explainer {
   }
 
   private historyKey(feature = this.feature): string {
-    return `explain.history.${feature}`;
+    return `ownit.history.${feature}`;
   }
 
   /** Past sessions' messages for this feature (what reset() archived), oldest first. */

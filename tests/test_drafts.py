@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from test_flow import run
 
-from explain import drafts, scoping, state
-from explain.errors import EXIT_USAGE, ExplainError
-from explain.gitops import GitRepo
 from helpers import git, init_repo
+from ownit import drafts, scoping, state
+from ownit.errors import EXIT_USAGE, OwnItError
+from ownit.gitops import GitRepo
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 PLAN = (FIXTURES / "plan.md").read_text(encoding="utf-8")
@@ -24,8 +24,8 @@ Goal: let users tag notes and list them by tag.
 def repo(tmp_path, monkeypatch):
     path = init_repo(tmp_path / "repo")
     git(path, "commit", "-q", "--allow-empty", "-m", "base")
-    (path / ".explain").mkdir()
-    (path / ".explain" / "config.json").write_text(json.dumps({"integration_branch": "main"}))
+    (path / ".ownit").mkdir()
+    (path / ".ownit" / "config.json").write_text(json.dumps({"integration_branch": "main"}))
     monkeypatch.chdir(path)
     return path
 
@@ -43,7 +43,7 @@ def test_profile_is_unchosen_until_set(repo):
     assert {c["id"] for c in before["choices"]} == {"software-general", "domain-science"}
     after = run("profile", "--set", "domain-science")
     assert after["configured"] is True and after["id"] == "domain-science"
-    assert (repo / ".explain" / "profile.md").is_file()
+    assert (repo / ".ownit" / "profile.md").is_file()
     assert run("profile")["id"] == "domain-science"
 
 
@@ -94,7 +94,7 @@ def test_spec_cannot_fake_a_section(repo):
 def test_spec_and_plan_are_refused_for_an_unknown_feature(tmp_path):
     missing = str(tmp_path / "nope")
     for save in (drafts.save_spec, drafts.save_plan):
-        with pytest.raises(ExplainError, match="no such feature") as exc:
+        with pytest.raises(OwnItError, match="no such feature") as exc:
             save(missing, SPEC if save is drafts.save_spec else PLAN)
         assert exc.value.code == EXIT_USAGE
     assert not os.path.exists(missing)
@@ -108,7 +108,7 @@ def test_cli_refuses_a_spec_or_plan_for_a_feature_never_started(repo):
 
 def test_an_empty_spec_is_refused_and_nothing_is_written(tmp_path):
     for text in ("", "\n\n", "   \n\t\n"):
-        with pytest.raises(ExplainError, match="empty"):
+        with pytest.raises(OwnItError, match="empty"):
             drafts.save_spec(str(tmp_path), text)
     assert not (tmp_path / drafts.SPEC_FILE).exists()
 
@@ -120,7 +120,7 @@ def test_save_plan_ends_the_file_with_one_newline(tmp_path):
 
 def test_an_invalid_plan_does_not_replace_the_saved_one(tmp_path):
     drafts.save_plan(str(tmp_path), PLAN)
-    with pytest.raises(ExplainError):
+    with pytest.raises(OwnItError):
         drafts.save_plan(str(tmp_path), "# Plan: x\n\n## #1 wrong start\n- intent: y\n")
     assert (tmp_path / state.PLAN_FILE).read_text(encoding="utf-8") == PLAN
 
@@ -234,7 +234,7 @@ def test_config_set_and_validation(repo):
     assert result["initialized"] is False  # no hook in .claude/settings.json yet
     assert "main" in result["branches"]
     assert run("config", "--set", "max_unverified=0")["code"] == 2
-    assert run("config", "--set", "integration_branch=explain/x")["code"] == 2
+    assert run("config", "--set", "integration_branch=ownit/x")["code"] == 2
     assert run("config", "--set", "colour=blue")["code"] == 2
     assert run("config", "--set", "require_quiz=maybe")["code"] == 2
     assert run("config", "--set", "test_timeout=5")["code"] == 2
@@ -256,9 +256,9 @@ def test_init_commit_works_when_claude_dir_is_gitignored(tmp_path, monkeypatch):
     result = run("init", "--commit")
     assert result["committed"]
     tracked = git(path, "ls-files").stdout.split()
-    assert ".claude/settings.json" in tracked and ".claude/skills/explain-grill-me/SKILL.md" in tracked
+    assert ".claude/settings.json" in tracked and ".claude/skills/ownit-grill-me/SKILL.md" in tracked
     assert ".claude/skills/ponytail/SKILL.md" in tracked
-    assert ".claude/skills/explain-review/docs/how-explain-works.md" in tracked
-    assert ".explain/config.json" in tracked
+    assert ".claude/skills/ownit-review/docs/how-ownit-works.md" in tracked
+    assert ".ownit/config.json" in tracked
     assert run("start", "tags")["ok"]
     assert run("init", "--commit")["committed"] is None  # nothing new the second time

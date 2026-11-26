@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from explain import profiles as profile
+from ownit import profiles as profile
 
 VALID_PROFILE = """# Repo-local profile
 <!-- INTERVIEW-PROFILE:BEGIN (sole customization point — replace only this block) -->
@@ -20,7 +20,7 @@ Domain emphases — weight probes within the universal axes:
 
 
 def _write_repo_profile(scratch_repo, content=VALID_PROFILE):
-    d = scratch_repo / ".explain"
+    d = scratch_repo / ".ownit"
     d.mkdir()
     (d / "profile.md").write_text(content, encoding="utf-8")
     return d / "profile.md"
@@ -57,7 +57,7 @@ def test_env_override_takes_precedence(scratch_repo, tmp_path):
     _write_repo_profile(scratch_repo)
     override = tmp_path / "override.md"
     override.write_text(VALID_PROFILE.replace("atmos-column-test", "override-id"), encoding="utf-8")
-    res = profile.resolve_profile(str(scratch_repo), env={"EXPLAIN_PROFILE_FILE": str(override)})
+    res = profile.resolve_profile(str(scratch_repo), env={"OWNIT_PROFILE_FILE": str(override)})
     assert res.source == profile.SOURCE_ENV_OVERRIDE
     assert res.path == str(override)
     assert res.profile_id == "override-id"
@@ -65,9 +65,9 @@ def test_env_override_takes_precedence(scratch_repo, tmp_path):
 
 def test_unreadable_env_override_aborts_not_falls_back(scratch_repo, tmp_path):
     _write_repo_profile(scratch_repo)  # a valid fallback exists — must still abort
-    with pytest.raises(profile.ExplainError, match="Aborting") as exc:
+    with pytest.raises(profile.OwnItError, match="Aborting") as exc:
         profile.resolve_profile(
-            str(scratch_repo), env={"EXPLAIN_PROFILE_FILE": str(tmp_path / "missing.md")}
+            str(scratch_repo), env={"OWNIT_PROFILE_FILE": str(tmp_path / "missing.md")}
         )
     assert exc.value.code == profile.EXIT_PROFILE
 

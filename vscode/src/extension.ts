@@ -1,6 +1,6 @@
-// Explain VS Code extension (MVP1, contract 3). Layout: the Explain sidebar on the left (Commits graph, Review),
+// OwnIt VS Code extension (MVP1, contract 4). Layout: the OwnIt sidebar on the left (Commits graph, Review),
 // diffs in the middle, the Explainer chat as the right editor column, the coder's Claude Code terminal in the bottom
-// panel. The extension runs the `explain` CLI for everything it shows or records; the explainer is a background
+// panel. The extension runs the `ownit` CLI for everything it shows or records; the explainer is a background
 // Claude Code session.
 import * as fs from "fs";
 import * as path from "path";
@@ -17,7 +17,7 @@ import { Highlights } from "./selection";
 import { ChatPanel, filesColumn, SettingsPanel, View } from "./views";
 
 const POLL_MS = 3000;
-const CODER = "Explain: coder";
+const CODER = "OwnIt: coder";
 
 let context: vscode.ExtensionContext;
 let status: c.Status | undefined;
@@ -29,7 +29,7 @@ const writerTries = new Map<string, number>(); // unexplained commits (joined) -
 let writerStarts = 0; // times pokeWriter (re)started the writer since the last success
 let writerStarting = false;
 let writerMark = 0; // writer.messages.length at the last poke: where to look for its failure
-let outLog: { appendLine(text: string): void } | undefined; // the Explain output channel
+let outLog: { appendLine(text: string): void } | undefined; // the OwnIt output channel
 let testingSha: string | undefined; // the commit whose touched-file tests are running now
 const testsStarted = new Set<string>(); // commits whose touched-file tests this window already ran
 let writerProblem = ""; // why the writer could not explain, shown in the Review summary in place of the spinner
@@ -52,13 +52,13 @@ function setQuizzing(value: typeof quizzing): void {
   }
   quizzing = value;
   if (status?.feature) {
-    context.workspaceState.update(`explain.quiz.${status.feature}`, value);
+    context.workspaceState.update(`ownit.quiz.${status.feature}`, value);
     saveBatch();
   }
 }
 
 function loadQuizzing(feature: string): void {
-  quizzing = context.workspaceState.get<typeof quizzing>(`explain.quiz.${feature}`);
+  quizzing = context.workspaceState.get<typeof quizzing>(`ownit.quiz.${feature}`);
 }
 
 let commitsView: View;
@@ -69,7 +69,7 @@ let planningBusy = false; // the last busy state the planning view was drawn wit
 let explainer: Explainer;
 let writer: Explainer; // explains new commits in the background (see Role in agent.ts)
 let general: Explainer; // the chat with no feature (General chats in the chat list)
-let quizzer: Explainer; // prepares each commit's approval quiz in the background, on its own model (explain.quizModel)
+let quizzer: Explainer; // prepares each commit's approval quiz in the background, on its own model (ownit.quizModel)
 /** Quiz rounds prepared ahead of time, by commit: shown the moment the engineer presses Approve. */
 const prepared = new Map<string, string>();
 let preparing: string | undefined; // the commit the quizzer is writing a round for
@@ -78,7 +78,7 @@ const usedRounds = new Set<string>(); // quizzer messages already stored, so one
 let notes: Notes;
 let quizBox: QuizBox | undefined;
 /** A round the explainer wrote in one message (every question with its answer): the extension asks the questions one
- * at a time, records each answer with `explain quiz --answer` itself, and sends the explainer all the results at the
+ * at a time, records each answer with `ownit quiz --answer` itself, and sends the explainer all the results at the
  * end, so answering takes no model turn. */
 const doneBatches = new Set<string>();
 type Batch = { sha: string; key: string; questions: TrueFalse[]; index: number; answers: string[]; results: boolean[]; lines: string[]; right: number };
@@ -88,21 +88,21 @@ let batch: Batch | undefined;
  * question with the same picked statements, instead of being asked (and recorded) again from the start. */
 function saveBatch(): void {
   if (status?.feature) {
-    context.workspaceState.update(`explain.quizBatch.${status.feature}`, batch);
-    context.workspaceState.update(`explain.quizDone.${status.feature}`, [...doneBatches].slice(-20));
+    context.workspaceState.update(`ownit.quizBatch.${status.feature}`, batch);
+    context.workspaceState.update(`ownit.quizDone.${status.feature}`, [...doneBatches].slice(-20));
   }
 }
 
 function savedBatch(feature: string, key: string): Batch | undefined {
-  const saved = context.workspaceState.get<Batch>(`explain.quizBatch.${feature}`);
+  const saved = context.workspaceState.get<Batch>(`ownit.quizBatch.${feature}`);
   return saved?.key === key ? saved : undefined;
 }
 
 function roundDone(feature: string, key: string): boolean {
-  return doneBatches.has(key) || context.workspaceState.get<string[]>(`explain.quizDone.${feature}`, []).includes(key);
+  return doneBatches.has(key) || context.workspaceState.get<string[]>(`ownit.quizDone.${feature}`, []).includes(key);
 }
 
-// The last lines of Explain's log and its errors, for "Report a problem".
+// The last lines of OwnIt's log and its errors, for "Report a problem".
 const recent: string[] = [];
 function remember(text: string): void {
   recent.push(...text.split(/\r?\n/).filter(Boolean).map((l) => l.slice(0, 300)));
@@ -112,23 +112,23 @@ function remember(text: string): void {
 function showError(err: unknown): void {
   const message = (err as Error)?.message ?? String(err);
   remember(`error: ${message}`);
-  vscode.window.showErrorMessage(`Explain: ${message}`);
+  vscode.window.showErrorMessage(`OwnIt: ${message}`);
 }
 
-/** A problem report the tester reads, completes and sends: versions, requirements, the feature's state, recent log. */
+/** A problem report the engineer reads, completes and sends: versions, requirements, the feature's state, recent log. */
 async function reportProblem(): Promise<void> {
   const core = await c.coreVersion().then((v) => `${v.version} (contract ${v.contract})`, () => "not running");
   const reqs = checked().map((r) => `${r.ok ? "ok" : "MISSING"} ${r.name}: ${r.detail}`).join("\n- ");
   const feature = status ? `${status.feature}: ${status.history.length} approved, ${status.pending.length} awaiting review, ` +
     `${status.open.length} open entries` : "none selected";
-  const text = `## Explain problem report\n\n**What happened:** \n\n**What you expected:** \n\n**Steps to get there:** \n\n---\n` +
+  const text = `## OwnIt problem report\n\n**What happened:** \n\n**What you expected:** \n\n**Steps to get there:** \n\n---\n` +
     `- Extension ${context.extension.packageJSON.version} (contract ${c.CONTRACT}), core ${core}\n` +
     `- VS Code ${vscode.version}, ${process.platform} ${process.arch}\n- ${reqs}\n- Feature: ${feature}\n\n` +
     "Recent log (check it holds nothing private before sending):\n\n```\n" + recent.join("\n") + "\n```\n";
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "markdown", content: text }));
   await vscode.env.clipboard.writeText(text);
   const pick = await vscode.window.showInformationMessage(
-    "Explain: the report is open and copied. Fill in what happened, then send it to the Explain team.", "Open issues page");
+    "OwnIt: the report is open and copied. Fill in what happened, then send it to the OwnIt team.", "Open issues page");
   if (pick) {
     await vscode.env.openExternal(vscode.Uri.parse(`${context.extension.packageJSON.repository.url}/issues/new`));
   }
@@ -253,9 +253,9 @@ function announceCoder(coder: c.Status["coder"]): void {
     return;
   }
   coderSeen = coder.t;
-  vscode.window.showWarningMessage(`Explain: ${coder.message}`, "Show the coder").then((pick) => {
+  vscode.window.showWarningMessage(`OwnIt: ${coder.message}`, "Show the coder").then((pick) => {
     if (pick) {
-      vscode.commands.executeCommand("explain.showCoder");
+      vscode.commands.executeCommand("ownit.showCoder");
     }
   });
 }
@@ -389,11 +389,11 @@ async function openCommit(show: c.Show): Promise<void> {
 /** Files of a commit the engineer has scrolled to the end of. Kept per feature, so a reload does not reset it. */
 function readFiles(sha: string): Set<string> {
   const feature = status?.feature;
-  const saved = feature ? context.workspaceState.get<Record<string, string[]>>(`explain.read.${feature}`, {}) : {};
+  const saved = feature ? context.workspaceState.get<Record<string, string[]>>(`ownit.read.${feature}`, {}) : {};
   return new Set(saved[sha] ?? []);
 }
 
-/** An editor showing a commit's new version (explain-git:/<path>?<sha>) whose last line is on screen counts as read. */
+/** An editor showing a commit's new version (ownit-git:/<path>?<sha>) whose last line is on screen counts as read. */
 function markRead(editor: vscode.TextEditor): void {
   const uri = editor.document.uri;
   if (uri.scheme !== SCHEME || !status) {
@@ -414,7 +414,7 @@ function markRead(editor: vscode.TextEditor): void {
     return;
   }
   done.add(file);
-  const key = `explain.read.${status.feature}`;
+  const key = `ownit.read.${status.feature}`;
   const saved = context.workspaceState.get<Record<string, string[]>>(key, {});
   context.workspaceState.update(key, { ...saved, [sha]: [...done] }).then(() => {
     postReview();
@@ -469,7 +469,7 @@ async function collectPreparedQuiz(): Promise<void> {
 }
 
 /** grill-me writes the spec and the plan as ```spec / ```plan blocks in the chat, and the extension saves them with
- * `explain spec` / `explain plan save`: no shell heredoc, which Claude Code's allow rules do not match reliably, and
+ * `ownit spec` / `ownit plan save`: no shell heredoc, which Claude Code's allow rules do not match reliably, and
  * any agent can write a block. A plan the core refuses goes back to the planner with the error, to fix. */
 const savedBlocks = new Set<string>();
 async function savePlanningBlocks(): Promise<void> {
@@ -490,7 +490,7 @@ async function savePlanningBlocks(): Promise<void> {
     savedBlocks.add(key);
     try {
       await c.cli(kind === "spec" ? ["spec", "--feature", feature] : ["plan", "save", "--feature", feature], text + "\n");
-      vscode.window.setStatusBarMessage(`Explain: ${kind === "spec" ? "your summary" : "the plan"} is saved`, 4000);
+      vscode.window.setStatusBarMessage(`OwnIt: ${kind === "spec" ? "your summary" : "the plan"} is saved`, 4000);
       refresh();
     } catch (err) {
       explainer.send(`The ${kind} was not saved: ${(err as Error).message}\nFix it and write the whole \`\`\`${kind} block again.`,
@@ -509,7 +509,7 @@ async function liveRounds(sha: string): Promise<c.QuizRound[]> {
 }
 
 /** A round's target while the signoff interview runs: no commit is under review then, so its answers are not
- * recorded with `explain quiz`, and its questions are asked in the chat only. */
+ * recorded with `ownit quiz`, and its questions are asked in the chat only. */
 const SIGNOFF = "signoff";
 
 /** What a quiz round would be about now: the commit being approved, the signoff interview once every commit is
@@ -568,7 +568,7 @@ async function askAtTheCode(): Promise<void> {
     const total = !fresh && round.kind === "retest-missed" ? 0 : size;
     await quizBox.ask(show, questions[questions.length - 1], number, total);
   } catch (err) {
-    console.error(`Explain quiz box: ${(err as Error).message}`); // the chat card still asks the question
+    console.error(`OwnIt quiz box: ${(err as Error).message}`); // the chat card still asks the question
   }
 }
 
@@ -629,7 +629,7 @@ async function answerOrSend(text: string): Promise<void> {
       "--where", q.where, "--explanation", q.explanation, ...(confidence ? ["--confidence", confidence] : []),
       ...(why ? ["--why", why] : [])]);
   } catch (err) {
-    console.error(`Explain quiz: could not record the answer: ${(err as Error).message}`);
+    console.error(`OwnIt quiz: could not record the answer: ${(err as Error).message}`);
   }
   const shownAnswer = given === "dont-know" ? "I don't know"
     : q.choice ? given.toUpperCase() : given === "true" ? "True" : "False";
@@ -654,8 +654,8 @@ async function answerOrSend(text: string): Promise<void> {
   batch = undefined;
   saveBatch();
   quizBox?.clear();
-  const recorded = signoff ? "the signoff interview's, not recorded with explain quiz"
-    : "already recorded with explain quiz; do not record them again";
+  const recorded = signoff ? "the signoff interview's, not recorded with ownit quiz"
+    : "already recorded with ownit quiz; do not record them again";
   const ahead = preparedFor?.sha === done.sha
     ? `Pre-flight check for ${done.sha.slice(0, 7)} (step #${preparedFor.step}). The round was prepared in advance and has ` +
       "been asked; carry on from step 4 of the Pre-flight check.\n"
@@ -682,9 +682,9 @@ async function checkQuiz(): Promise<boolean> {
   setQuizzing(undefined);
   if (show.quiz.result === "pass") {
     await verdict(sha, "approve");
-    vscode.window.setStatusBarMessage(`Explain: pre-flight check passed, ${sha.slice(0, 7)} approved`, 5000);
+    vscode.window.setStatusBarMessage(`OwnIt: pre-flight check passed, ${sha.slice(0, 7)} approved`, 5000);
   } else {
-    vscode.window.showWarningMessage(`Explain: pre-flight check not passed for ${sha.slice(0, 7)}. ${show.quiz.summary}`);
+    vscode.window.showWarningMessage(`OwnIt: pre-flight check not passed for ${sha.slice(0, 7)}. ${show.quiz.summary}`);
   }
   return true;
 }
@@ -706,14 +706,14 @@ const GENERAL_PROMPT = "You are OwnIt's explainer in a general chat: no feature 
   "Starting it hands this conversation to grill-me, which plans the feature with them.";
 
 function generalChats(): GeneralChat[] {
-  return context.workspaceState.get<GeneralChat[]>("explain.generalChats", []);
+  return context.workspaceState.get<GeneralChat[]>("ownit.generalChats", []);
 }
 
 async function saveGeneralChat(id: string, patch: Partial<GeneralChat>): Promise<void> {
   const list = generalChats();
   const at = list.findIndex((g) => g.id === id);
   const next = { ...(at >= 0 ? list[at] : { id, title: "New chat", updated: Date.now() }), ...patch };
-  await context.workspaceState.update("explain.generalChats", at >= 0 ? list.map((g, i) => (i === at ? next : g)) : [next, ...list]);
+  await context.workspaceState.update("ownit.generalChats", at >= 0 ? list.map((g, i) => (i === at ? next : g)) : [next, ...list]);
 }
 
 /** Shows the current feature's chat (the agents' flows call this: a walkthrough or quiz needs the live chat). */
@@ -727,7 +727,7 @@ function showFeatureChat(): void {
 
 function storedMessages(feature: string, chat: "plan" | "explainer" | "history"): Message[] {
   if (chat === "history") {
-    return context.workspaceState.get<Message[]>(`explain.history.${feature}`, []);
+    return context.workspaceState.get<Message[]>(`ownit.history.${feature}`, []);
   }
   return context.workspaceState.get<Message[]>(chatKey("chat", feature, chat === "plan" ? "planner" : "explainer"), []);
 }
@@ -901,7 +901,7 @@ async function onChatList(message: any): Promise<void> {
       if (general.feature === id) general.reset();
       await context.workspaceState.update(chatKey("chat", id, "general"), undefined);
       await context.workspaceState.update(chatKey("session", id, "general"), undefined);
-      await context.workspaceState.update("explain.generalChats", generalChats().filter((g) => g.id !== id));
+      await context.workspaceState.update("ownit.generalChats", generalChats().filter((g) => g.id !== id));
       if (viewing.kind === "general" && viewing.id === id) viewing = { kind: "live" };
       break;
     }
@@ -927,8 +927,8 @@ async function postDraft(): Promise<void> {
 
 /** Keep the explainer going without the engineer having to ask: explain new commits in the background, walk the
  * engineer through each commit as it comes up for review, and start the interview when everything is approved. */
-/** The coder ended its turn (e.g. after `explain next` said "waiting") and nothing restarts a stopped Claude Code
- * session on its own. When `explain next` now has work for it (a fix or a step), type `/explain-code <f>` into its
+/** The coder ended its turn (e.g. after `ownit next` said "waiting") and nothing restarts a stopped Claude Code
+ * session on its own. When `ownit next` now has work for it (a fix or a step), type `/ownit-code <f>` into its
  * terminal, once per state. Waiting for review costs nothing this way: an idle coder uses no tokens. */
 async function wakeCoder(feature: string): Promise<void> {
   const term = vscode.window.terminals.find((t) => t.name.startsWith(CODER));
@@ -937,14 +937,14 @@ async function wakeCoder(feature: string): Promise<void> {
   }
   const key = `${status.refs.a}:${status.refs.b}:${status.open.map((e) => e.id).join(",")}`;
   if (key === lastWake) {
-    return; // asked already: `explain next` only changes its answer when one of these does
+    return; // asked already: `ownit next` only changes its answer when one of these does
   }
   lastWake = key;
   const next = await c.cli<{ action: string }>(["next", "--wait", "0", "--feature", feature]).catch(() => null);
   if (next?.action !== "fix" && next?.action !== "go") {
     return;
   }
-  term.sendText(`/explain-code ${feature}`, false);
+  term.sendText(`/ownit-code ${feature}`, false);
   // Enter on its own (typed with the text, Claude Code may take it as part of a paste), and again until the hook
   // reports the prompt was submitted (UserPromptSubmit removes coder-idle).
   const idle = path.join(await c.sharedDir(feature), "coder-idle");
@@ -1006,7 +1006,7 @@ function lastWriterError(): string {
   return bad ? bad.text.slice(0, 300) : "";
 }
 
-/** The review's tests: once the engineer opens a commit, `explain test --touched` runs the test files for the
+/** The review's tests: once the engineer opens a commit, `ownit test --touched` runs the test files for the
  * files it touched (the explainer only reads the commit, so its explanation comes fast). One run at a time; the
  * Review chip shows the result when it lands. */
 function testTouched(feature: string, sha: string): void {
@@ -1066,17 +1066,17 @@ function automate(feature: string): void {
     return; // a quiz is a conversation: nothing else goes into the chat until it ends
   }
   const next = status.pending.find((row) => row.verdict === null);
-  const walked = context.workspaceState.get<string[]>(`explain.walked.${feature}`, []);
+  const walked = context.workspaceState.get<string[]>(`ownit.walked.${feature}`, []);
   if (next?.explained && walked.includes(next.commit) && !explainer.presented(next.commit)) {
     void presentCommit(next); // e.g. after a reload: show its explanation again, without asking the model
   }
   if (next?.explained && !walked.includes(next.commit) && !you().walkthrough) {
-    context.workspaceState.update(`explain.walked.${feature}`, [...walked, next.commit]);
+    context.workspaceState.update(`ownit.walked.${feature}`, [...walked, next.commit]);
     void presentCommit(next); // walkthrough off: the explanation still comes up, without the guided follow-up
     return;
   }
   if (next?.explained && !walked.includes(next.commit)) {
-    context.workspaceState.update(`explain.walked.${feature}`, [...walked, next.commit]);
+    context.workspaceState.update(`ownit.walked.${feature}`, [...walked, next.commit]);
     walkThrough(next).catch((err) => explainer.note(`Could not load ${next.commit.slice(0, 7)}: ${err.message}`));
     return;
   }
@@ -1175,7 +1175,7 @@ async function startExplainer(feature: string): Promise<void> {
 /** Gate 2: the engineer approved the draft plan. Seed scoping.md, then start the coder and the explainer. */
 async function approvePlan(feature: string): Promise<void> {
   const result = await c.cli<{ plan_rev: string; spec: boolean }>(["seed", "--feature", feature]);
-  vscode.window.setStatusBarMessage(`Explain: plan approved (${result.plan_rev.slice(7, 19)}); the coder is starting`, 5000);
+  vscode.window.setStatusBarMessage(`OwnIt: plan approved (${result.plan_rev.slice(7, 19)}); the coder is starting`, 5000);
   await launchCoder(feature);
   await startExplainer(feature); // the planner session ends; the explainer takes over the chat
 }
@@ -1197,10 +1197,10 @@ async function launchCoder(feature: string): Promise<void> {
     location: vscode.TerminalLocation.Panel,
   });
   term.show(true);
-  // bypassPermissions: the coder works in .git/explain/<f>/work, and Claude Code asks before every change under .git
-  // whatever the mode, so acceptEdits still prompted for each edit. The PreToolUse hook (explain hook) still runs and
+  // bypassPermissions: the coder works in .git/ownit/<f>/work, and Claude Code asks before every change under .git
+  // whatever the mode, so acceptEdits still prompted for each edit. The PreToolUse hook (ownit hook) still runs and
   // keeps it off the engineer's commands; every change it makes is reviewed as a commit anyway.
-  term.sendText(`${claude} --permission-mode bypassPermissions${coderModel ? ` --model ${coderModel}` : ""} "/explain-code ${feature}"`);
+  term.sendText(`${claude} --permission-mode bypassPermissions${coderModel ? ` --model ${coderModel}` : ""} "/ownit-code ${feature}"`);
 }
 
 /** The permission rule that would let the coder run this again without asking, e.g. Bash(python -m pytest:*). */
@@ -1224,7 +1224,7 @@ function allowRule(tool: string | null, command: string | null): string | null {
 /** A new feature may reuse an old name: drop what the panel remembered about the old one. */
 async function forget(feature: string): Promise<void> {
   for (const key of ["session", "chat", "session.plan", "chat.plan", "walked", "read", "quiz", "quizBatch", "quizDone"]) {
-    await context.workspaceState.update(`explain.${key}.${feature}`, undefined);
+    await context.workspaceState.update(`ownit.${key}.${feature}`, undefined);
   }
 }
 
@@ -1248,23 +1248,23 @@ async function discard(feature: string): Promise<void> {
   vscode.window.terminals.find((t) => t.name === CODER)?.dispose();
   await c.cli(["discard", feature]);
   await forget(feature);
-  await context.workspaceState.update("explain.feature", undefined);
+  await context.workspaceState.update("ownit.feature", undefined);
   selected = undefined;
   shown = undefined;
   notes.clear();
-  vscode.window.setStatusBarMessage(`Explain: discarded ${feature}`, 4000);
+  vscode.window.setStatusBarMessage(`OwnIt: discarded ${feature}`, 4000);
 }
 
 async function requireFeature(): Promise<string> {
   const feature = await c.currentFeature(context.workspaceState);
   if (!feature) {
-    throw new Error("No feature selected. Start one, or pick one with Explain: Select Feature.");
+    throw new Error("No feature selected. Start one, or pick one with OwnIt: Select Feature.");
   }
   return feature;
 }
 
 async function selectFeature(feature: string): Promise<void> {
-  await context.workspaceState.update("explain.feature", feature);
+  await context.workspaceState.update("ownit.feature", feature);
   selected = undefined;
   shown = undefined;
   lastPoke = "";
@@ -1273,7 +1273,7 @@ async function selectFeature(feature: string): Promise<void> {
   writerStarts = 0;
   wasDone = undefined;
   interviewDue = false;
-  await context.workspaceState.update(`explain.walked.${feature}`, []);
+  await context.workspaceState.update(`ownit.walked.${feature}`, []);
   loadQuizzing(feature);
   notes.clear();
   await startExplainer(feature);
@@ -1290,7 +1290,7 @@ async function verdict(sha: string, action: string, note = "", reason = ""): Pro
   draft = undefined;
   openNext = true; // show the next commit's diff
   const entry = result.entry ? ` as ${result.entry}` : "";
-  vscode.window.setStatusBarMessage(`Explain: ${action} ${sha.slice(0, 7)}${entry}`, 4000);
+  vscode.window.setStatusBarMessage(`OwnIt: ${action} ${sha.slice(0, 7)}${entry}`, 4000);
 }
 
 let tryTerminal: vscode.Terminal | undefined;
@@ -1300,7 +1300,7 @@ let tryTerminal: vscode.Terminal | undefined;
  * is reset each time: edits made there are thrown away. */
 async function tryCode(feature: string, sha: string | null): Promise<void> {
   const dir = path.join(await c.sharedDir(feature), "try");
-  const ref = sha ?? `explain/${feature}`;
+  const ref = sha ?? `ownit/${feature}`;
   await c.run("git", ["worktree", "prune"]);
   const listed = await c.run("git", ["worktree", "list", "--porcelain"]);
   const norm = (p: string) => path.resolve(p).toLowerCase();
@@ -1313,9 +1313,9 @@ async function tryCode(feature: string, sha: string | null): Promise<void> {
   }
   tryTerminal?.dispose();
   const label = sha ? sha.slice(0, 7) : "approved branch";
-  tryTerminal = vscode.window.createTerminal({ name: `Explain: test ${label}`, cwd: dir });
+  tryTerminal = vscode.window.createTerminal({ name: `OwnIt: test ${label}`, cwd: dir });
   tryTerminal.show();
-  vscode.window.setStatusBarMessage(`Explain: terminal opened on ${label}, a separate copy; changes there are not kept`, 6000);
+  vscode.window.setStatusBarMessage(`OwnIt: terminal opened on ${label}, a separate copy; changes there are not kept`, 6000);
 }
 
 async function attest(): Promise<void> {
@@ -1343,7 +1343,7 @@ async function attest(): Promise<void> {
     result = await c.cli([...args, "--no-transcript-ok"]);
   }
   const link: string | null = result.pr ?? result.compare;
-  const message = `Explain: attested ${result.commit.slice(0, 7)}. ${result.messages.join(" ")}`;
+  const message = `OwnIt: attested ${result.commit.slice(0, 7)}. ${result.messages.join(" ")}`;
   if (link) {
     if ((await vscode.window.showInformationMessage(message, "Open")) === "Open") {
       await vscode.env.openExternal(vscode.Uri.parse(link));
@@ -1544,7 +1544,7 @@ async function onMessage(message: any): Promise<void> {
         break;
       case "setProfile": {
         const result = await c.cli<c.Profile>(["profile", "--set", message.id]);
-        vscode.window.setStatusBarMessage(`Explain: grill-me will use the ${result.id} profile in this repository`, 4000);
+        vscode.window.setStatusBarMessage(`OwnIt: grill-me will use the ${result.id} profile in this repository`, 4000);
         break;
       }
       case "approvePlan":
@@ -1568,13 +1568,13 @@ async function onMessage(message: any): Promise<void> {
       case "allow": {
         await c.cli(["allow", message.rule, "--feature", await requireFeature()]);
         vscode.window.showInformationMessage(
-          `Explain: the coder may now run ${message.rule} without asking. Answer the prompt that is open now in its terminal.`,
+          `OwnIt: the coder may now run ${message.rule} without asking. Answer the prompt that is open now in its terminal.`,
         );
-        vscode.commands.executeCommand("explain.showCoder");
+        vscode.commands.executeCommand("ownit.showCoder");
         break;
       }
       case "command":
-        await vscode.commands.executeCommand(`explain.${message.name}`);
+        await vscode.commands.executeCommand(`ownit.${message.name}`);
         return;
     }
   } catch (err) {
@@ -1587,9 +1587,9 @@ async function onMessage(message: any): Promise<void> {
 
 export function activate(ctx: vscode.ExtensionContext): void {
   context = ctx;
-  const coreReady = setup(ctx).catch((err) => vscode.window.showErrorMessage(`Explain: ${err.message}`));
+  const coreReady = setup(ctx).catch((err) => vscode.window.showErrorMessage(`OwnIt: ${err.message}`));
   c.setReady(coreReady);
-  const channel = vscode.window.createOutputChannel("Explain");
+  const channel = vscode.window.createOutputChannel("OwnIt");
   const log = {
     append: (text: string) => { remember(text); channel.append(text); },
     appendLine: (text: string) => { remember(text); channel.appendLine(text); },
@@ -1616,7 +1616,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
 
   const command = (name: string, fn: (...args: any[]) => Promise<unknown>) =>
     ctx.subscriptions.push(
-      vscode.commands.registerCommand(`explain.${name}`, async (...args: any[]) => {
+      vscode.commands.registerCommand(`ownit.${name}`, async (...args: any[]) => {
         try {
           await fn(...args);
         } catch (err) {
@@ -1630,8 +1630,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
   command("init", async () => {
     const branch = (await c.run("git", ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
     const pick = await vscode.window.showWarningMessage(
-      `Set up Explain in this repository and commit it to ${branch}?`,
-      { modal: true, detail: "Writes .explain/config.json, adds Explain's hook and allow list to .claude/settings.json, " +
+      `Set up OwnIt in this repository and commit it to ${branch}?`,
+      { modal: true, detail: "Writes .ownit/config.json, adds OwnIt's hook and allow list to .claude/settings.json, " +
         "copies the three skills to .claude/skills/, and commits those files. Nothing is pushed. The coder's worktree " +
         "only gets committed setup, which is why the commit is needed before Start." },
       "Set up and commit",
@@ -1642,14 +1642,14 @@ export function activate(ctx: vscode.ExtensionContext): void {
     const result = await c.cli(["init", "--commit"]);
     vscode.window.showInformationMessage(
       result.committed
-        ? `Explain: set up this repository and committed it (${result.committed.slice(0, 7)}).`
-        : "Explain: this repository is already set up.",
+        ? `OwnIt: set up this repository and committed it (${result.committed.slice(0, 7)}).`
+        : "OwnIt: this repository is already set up.",
     );
   });
 
   command("start", async () => {
     starting = true; // the sidebar asks: new feature, or continue one
-    await vscode.commands.executeCommand("explain.commits.focus");
+    await vscode.commands.executeCommand("ownit.commits.focus");
   });
 
   command("settings", async () => {
@@ -1693,7 +1693,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     writerProblem = "";
     writerStarts = 0;
     lastPresented = undefined;
-    await context.workspaceState.update(`explain.walked.${await requireFeature()}`, []); // walk the current one again
+    await context.workspaceState.update(`ownit.walked.${await requireFeature()}`, []); // walk the current one again
     await startExplainer(await requireFeature());
   });
   command("refresh", async () => undefined);
@@ -1709,14 +1709,14 @@ export function activate(ctx: vscode.ExtensionContext): void {
     const text = await vscode.window.showInputBox({ prompt: "Steer: a standing instruction for the coder", ignoreFocusOut: true });
     if (text?.trim()) {
       const result = await c.cli(["steer", text, "--feature", await requireFeature()]);
-      vscode.window.setStatusBarMessage(`Explain: steer recorded as ${result.entry}`, 4000);
+      vscode.window.setStatusBarMessage(`OwnIt: steer recorded as ${result.entry}`, 4000);
     }
   });
 
   ctx.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if ((e.affectsConfiguration("explain.you") || e.affectsConfiguration("explain.explainer.detail") ||
-          e.affectsConfiguration("explain.explainer.familiarity")) && explainer.running) {
+      if ((e.affectsConfiguration("ownit.you") || e.affectsConfiguration("ownit.explainer.detail") ||
+          e.affectsConfiguration("ownit.explainer.familiarity")) && explainer.running) {
         // Applies from the next message on; the session keeps its context (no restart).
         explainer.send(`My preferences changed. ${aboutEngineer()} Reply with "Noted." only.`,
           { hidden: true, quiet: true, label: "Updating your preferences…" });
@@ -1762,7 +1762,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     }),
     vscode.window.onDidChangeTextEditorVisibleRanges((e) => markRead(e.textEditor)),
     vscode.window.onDidChangeVisibleTextEditors((editors) => editors.forEach(markRead)),
-    vscode.window.registerWebviewViewProvider("explain.commits", commitsView),
+    vscode.window.registerWebviewViewProvider("ownit.commits", commitsView),
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, new GitFiles()),
   );
 
@@ -1792,15 +1792,15 @@ async function postSettings(): Promise<void> {
       type: "settings",
       config,
       profile,
-      core: core ? `bundled, run by ${core.python}` : vscode.workspace.getConfiguration("explain").get<string>("pythonPath")
-        ? "explain.pythonPath" : "`explain` from PATH",
+      core: core ? `bundled, run by ${core.python}` : vscode.workspace.getConfiguration("ownit").get<string>("pythonPath")
+        ? "ownit.pythonPath" : "`ownit` from PATH",
       version: context.extension.packageJSON.version,
       requirements: checked(),
       agent: {
-        command: vscode.workspace.getConfiguration("explain").get<string>("claudePath") || "",
+        command: vscode.workspace.getConfiguration("ownit").get<string>("claudePath") || "",
         coderModel: agent().coderModel ?? "default",
         explainerModel: agent().explainerModel ?? "default",
-        quizModel: vscode.workspace.getConfiguration("explain").get<string>("quizModel") || "default",
+        quizModel: vscode.workspace.getConfiguration("ownit").get<string>("quizModel") || "default",
       },
       you: you(),
       profiles: PROFILES,
@@ -1820,7 +1820,7 @@ async function onSettings(message: any): Promise<void> {
         if (message.profile && message.profile !== message.currentProfile) {
           await c.cli(["profile", "--set", message.profile]);
         }
-        const cfg = vscode.workspace.getConfiguration("explain");
+        const cfg = vscode.workspace.getConfiguration("ownit");
         const target = vscode.ConfigurationTarget.Global;
         await cfg.update("coderModel", message.coderModel || "default", target);
         await cfg.update("explainerModel", message.explainerModel || "default", target);
@@ -1836,11 +1836,11 @@ async function onSettings(message: any): Promise<void> {
           await cfg.update("explainer.summaryStyle", message.you.summaryStyle === "paragraph" ? "paragraph" : "bullets", target);
         }
         await check();
-        vscode.window.setStatusBarMessage("Explain: settings saved", 3000);
+        vscode.window.setStatusBarMessage("OwnIt: settings saved", 3000);
         break;
       }
       case "command":
-        await vscode.commands.executeCommand(`explain.${message.name}`);
+        await vscode.commands.executeCommand(`ownit.${message.name}`);
         break;
       case "recheck":
         await check();
@@ -1849,7 +1849,7 @@ async function onSettings(message: any): Promise<void> {
         await installMissing(message.name);
         break;
       case "openConfig":
-        await vscode.window.showTextDocument(vscode.Uri.file(path.join(c.root(), ".explain", "config.json")));
+        await vscode.window.showTextDocument(vscode.Uri.file(path.join(c.root(), ".ownit", "config.json")));
         return;
     }
   } catch (err) {
@@ -1878,24 +1878,24 @@ function missing(): { name: string; fix: string; install?: string }[] {
 }
 
 /** Installs a missing requirement (the first installable one when no name is given) in a terminal the engineer
- * watches, then offers a reload so Explain starts again with it. */
+ * watches, then offers a reload so OwnIt starts again with it. */
 async function installMissing(name?: string): Promise<void> {
   const req = checked().find((r) => !r.ok && r.install && (!name || r.name === name));
   if (!req?.install) {
-    vscode.window.showWarningMessage(`Explain: no automatic install for ${name ?? "this"}. ${checked().find((r) => !r.ok)?.fix ?? ""}`);
+    vscode.window.showWarningMessage(`OwnIt: no automatic install for ${name ?? "this"}. ${checked().find((r) => !r.ok)?.fix ?? ""}`);
     return;
   }
-  const term = vscode.window.createTerminal({ name: `Explain: install ${req.name}` });
+  const term = vscode.window.createTerminal({ name: `OwnIt: install ${req.name}` });
   term.show(false);
   term.sendText(req.install);
   const pick = await vscode.window.showInformationMessage(
-    `Explain: setting up ${req.name} in the terminal. When it finishes, reload the window.`, "Reload window", "Check again");
+    `OwnIt: setting up ${req.name} in the terminal. When it finishes, reload the window.`, "Reload window", "Check again");
   if (pick === "Reload window") {
     await vscode.commands.executeCommand("workbench.action.reloadWindow");
   } else if (pick === "Check again") {
     const still = (await check()).filter((r) => !r.ok);
     if (still.length) {
-      vscode.window.showWarningMessage(`Explain: still missing ${still.map((r) => r.name).join(", ")}.`);
+      vscode.window.showWarningMessage(`OwnIt: still missing ${still.map((r) => r.name).join(", ")}.`);
     } else {
       await vscode.commands.executeCommand("workbench.action.reloadWindow");
     }
@@ -1903,20 +1903,20 @@ async function installMissing(name?: string): Promise<void> {
 }
 
 async function boot(): Promise<void> {
-  // Open the Explain sidebar every time the extension starts; the engineer can close it.
-  vscode.commands.executeCommand("workbench.view.extension.explain").then(undefined, () => undefined);
-  // Every start: check what Explain needs, and say what is missing.
+  // Open the OwnIt sidebar every time the extension starts; the engineer can close it.
+  vscode.commands.executeCommand("workbench.view.extension.ownit").then(undefined, () => undefined);
+  // Every start: check what OwnIt needs, and say what is missing.
   const failed = (await check()).filter((r) => !r.ok);
   if (failed.length) {
     // Offer to install the first one we know how to install; the rest are listed in Settings.
     const installable = failed.find((r) => r.install);
     const buttons = installable ? [installable.action ?? `Install ${installable.name}`, "Open Settings"] : ["Open Settings"];
-    vscode.window.showWarningMessage(`Explain: missing ${failed.map((r) => r.name).join(", ")}. ${(installable ?? failed[0]).fix}`,
+    vscode.window.showWarningMessage(`OwnIt: missing ${failed.map((r) => r.name).join(", ")}. ${(installable ?? failed[0]).fix}`,
       ...buttons).then((pick) => {
       if (pick === "Open Settings") {
-        vscode.commands.executeCommand("explain.settings");
+        vscode.commands.executeCommand("ownit.settings");
       } else if (pick && installable) {
-        vscode.commands.executeCommand("explain.installMissing", installable.name);
+        vscode.commands.executeCommand("ownit.installMissing", installable.name);
       }
     });
     await refresh();
@@ -1927,12 +1927,12 @@ async function boot(): Promise<void> {
   try {
     const version = (await c.coreVersion()).contract;
     if (version !== c.CONTRACT) {
-      vscode.window.showErrorMessage(`Explain: the core speaks contract ${version}; this extension needs ${c.CONTRACT}.`);
+      vscode.window.showErrorMessage(`OwnIt: the core speaks contract ${version}; this extension needs ${c.CONTRACT}.`);
       return;
     }
   } catch (err) {
     showError(new Error(`cannot run the core: ${(err as Error).message.split("\n")[0]}. It needs Python 3.10+ ` +
-      "(python3 or python on PATH); explain.pythonPath overrides it."));
+      "(python3 or python on PATH); ownit.pythonPath overrides it."));
     return;
   }
   if (!(await isRepo())) {
@@ -1948,12 +1948,12 @@ async function boot(): Promise<void> {
   await postChat();
 }
 
-/** When this repository's copies of Explain's skills are older than the ones this extension carries, offer to update
- * them. Updating commits them (explain init --commit), because the coder's worktree only gets committed setup. */
+/** When this repository's copies of OwnIt's skills are older than the ones this extension carries, offer to update
+ * them. Updating commits them (ownit init --commit), because the coder's worktree only gets committed setup. */
 async function offerSkillUpdate(): Promise<void> {
   const repo = c.root();
   const bundledSkills = path.join(context.extensionPath, "skills");
-  if (!fs.existsSync(path.join(repo, ".explain", "config.json")) || !fs.existsSync(bundledSkills)) {
+  if (!fs.existsSync(path.join(repo, ".ownit", "config.json")) || !fs.existsSync(bundledSkills)) {
     return;
   }
   const read = (file: string) => {
@@ -1965,35 +1965,35 @@ async function offerSkillUpdate(): Promise<void> {
   };
   // A skill is stale when its SKILL.md differs, or when this extension has docs for it that the repository lacks.
   const docs = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".md")) : []);
-  const stale = ["explain-grill-me", "explain-code", "explain-review"].filter((name) =>
+  const stale = ["ownit-grill-me", "ownit-code", "ownit-review"].filter((name) =>
     read(path.join(repo, ".claude", "skills", name, "SKILL.md")) !== read(path.join(bundledSkills, name, "SKILL.md")) ||
     docs(path.join(bundledSkills, name, "docs")).some((f) => !fs.existsSync(path.join(repo, ".claude", "skills", name, "docs", f))));
   if (!stale.length) {
     return;
   }
   const pick = await vscode.window.showInformationMessage(
-    `Explain: this repository's ${stale.join(", ")} differ from the ones in this extension (${context.extension.packageJSON.version}). Replace them with this extension's?`,
-    { detail: "Copies this extension's skills into .claude/skills/ and commits them. If the repository's copies are newer (another teammate's build, or the Explain repository itself), don't: this would replace them with older ones. Nothing is pushed." },
+    `OwnIt: this repository's ${stale.join(", ")} differ from the ones in this extension (${context.extension.packageJSON.version}). Replace them with this extension's?`,
+    { detail: "Copies this extension's skills into .claude/skills/ and commits them. If the repository's copies are newer (another teammate's build, or the OwnIt repository itself), don't: this would replace them with older ones. Nothing is pushed." },
     "Replace and commit",
   );
   if (pick === "Replace and commit") {
     try {
       await c.cli(["init", "--commit"]);
-      vscode.window.setStatusBarMessage("Explain: skills updated", 4000);
+      vscode.window.setStatusBarMessage("OwnIt: skills updated", 4000);
     } catch (err) {
       showError(err);
     }
   }
 }
 
-/** The Explain sidebar starts narrow; widen it once per workspace so Review has room. Engineers can drag it back. */
+/** The OwnIt sidebar starts narrow; widen it once per workspace so Review has room. Engineers can drag it back. */
 function widenSidebarOnce(): void {
-  if (context.workspaceState.get("explain.widened")) {
+  if (context.workspaceState.get("ownit.widened")) {
     return;
   }
-  context.workspaceState.update("explain.widened", true);
+  context.workspaceState.update("ownit.widened", true);
   setTimeout(async () => {
-    await vscode.commands.executeCommand("explain.commits.focus");
+    await vscode.commands.executeCommand("ownit.commits.focus");
     for (let i = 0; i < 2; i++) {
       await vscode.commands.executeCommand("workbench.action.increaseViewWidth");
     }

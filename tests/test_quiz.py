@@ -34,8 +34,8 @@ def test_the_attestation_note_holds_the_quiz(repo):  # noqa: F811
     run("quiz", c0, "--result", "pass", "--asked", "2", "--summary", "Solid on the model change.", "--feature", "tags")
     run("verdict", c0, "approve", "--feature", "tags")
     # The fixture plan has more steps; attest needs them all, so check the note text through the record builder.
-    from explain import attest, scoping, state
-    from explain.gitops import GitRepo
+    from ownit import attest, scoping, state
+    from ownit.gitops import GitRepo
 
     r = GitRepo(str(repo))
     doc = scoping.read(state.shared_dir(r, "tags"))
@@ -46,7 +46,7 @@ def test_the_attestation_note_holds_the_quiz(repo):  # noqa: F811
 def test_approve_needs_a_passed_quiz(repo, monkeypatch):  # noqa: F811
     import json
 
-    (repo / ".explain" / "config.json").write_text(json.dumps({"integration_branch": "main", "require_quiz": True}))
+    (repo / ".ownit" / "config.json").write_text(json.dumps({"integration_branch": "main", "require_quiz": True}))
     c0 = code_step(repo, 0)["commit"]
     assert run("verdict", c0, "approve", "--feature", "tags")["code"] == 3  # no quiz yet
     run("quiz", c0, "--result", "fail", "--asked", "2", "--missed", "2", "--summary", "Not yet.", "--feature", "tags")
@@ -58,7 +58,7 @@ def test_approve_needs_a_passed_quiz(repo, monkeypatch):  # noqa: F811
 def test_force_approves_without_a_quiz(repo):  # noqa: F811
     import json
 
-    (repo / ".explain" / "config.json").write_text(json.dumps({"integration_branch": "main", "require_quiz": True}))
+    (repo / ".ownit" / "config.json").write_text(json.dumps({"integration_branch": "main", "require_quiz": True}))
     c0 = code_step(repo, 0)["commit"]
     assert run("verdict", c0, "approve", "--force", "--feature", "tags")["b"] == c0
 
@@ -104,7 +104,7 @@ def test_answers_build_rounds_and_scores(repo):  # noqa: F811
 @pytest.mark.parametrize("right, asked, ok", [(4, 5, True), (3, 5, False), (3, 3, True), (2, 3, False),
                                               (3, 4, False), (4, 4, True), (8, 10, True), (0, 0, False)])
 def test_eighty_percent_or_more_passes(right, asked, ok):
-    from explain import quiz
+    from ownit import quiz
 
     assert quiz.passed(right, asked) is ok
 
@@ -154,7 +154,7 @@ def test_quiz_questions_setting(repo):  # noqa: F811
                                                  (15, 3, "refresher"), (5, 2, "full"), (10, 3, "full"),
                                                  (20, 4, "full")])
 def test_signoff_size_follows_first_try_misses(asked, missed, size):
-    from explain import quiz
+    from ownit import quiz
 
     assert quiz.signoff_size(asked, missed) == size
 

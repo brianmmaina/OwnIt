@@ -1,4 +1,4 @@
-// Running the `explain` CLI and git (docs/CONTRACT.md section 4, contract 3), and which feature is selected.
+// Running the `ownit` CLI and git (docs/CONTRACT.md section 4, contract 4), and which feature is selected.
 import { execFile } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
@@ -12,7 +12,7 @@ export function setReady(p: Promise<unknown>): void {
   ready = p;
 }
 
-export const CONTRACT = 3;
+export const CONTRACT = 4;
 
 export type Row = {
   commit: string;
@@ -37,7 +37,7 @@ export type QuizQuestion = {
   t: string;
 };
 export type QuizRound = { kind: "first" | "retest-missed" | "retest-commit"; t: string; score: string; questions: QuizQuestion[] };
-/** `explain quiz-misses`: first-try misses over the approved commits, and how big the signoff interview is. */
+/** `ownit quiz-misses`: first-try misses over the approved commits, and how big the signoff interview is. */
 export type QuizMisses = {
   quizzed: number; asked: number; missed: number; size: "none" | "refresher" | "full" | "unknown";
   misses: { commit: string; scope: string; where: string; statement: string; answer: string; confidence: string | null; why: string }[];
@@ -141,17 +141,17 @@ export function run(cmd: string, args: string[], input?: string, cwd = root(), e
   });
 }
 
-/** How to run the core: explain.pythonPath if set, else the bundled core, else `explain` from PATH. */
+/** How to run the core: ownit.pythonPath if set, else the bundled core, else `ownit` from PATH. */
 function explainCommand(): [string, string[], NodeJS.ProcessEnv | undefined] {
-  const python = vscode.workspace.getConfiguration("explain").get<string>("pythonPath");
+  const python = vscode.workspace.getConfiguration("ownit").get<string>("pythonPath");
   if (python) {
-    return [python, ["-m", "explain"], undefined];
+    return [python, ["-m", "ownit"], undefined];
   }
   const core = bundled();
   if (core) {
-    return [core.python, ["-m", "explain"], { ...process.env, PYTHONPATH: core.pythonPath }];
+    return [core.python, ["-m", "ownit"], { ...process.env, PYTHONPATH: core.pythonPath }];
   }
-  return ["explain", [], undefined];
+  return ["ownit", [], undefined];
 }
 
 /** One CLI call; resolves with its JSON, rejects with its error message. */
@@ -181,11 +181,11 @@ export async function gitCommonDir(): Promise<string> {
 }
 
 export async function sharedDir(feature: string): Promise<string> {
-  return path.join(await gitCommonDir(), "explain", feature);
+  return path.join(await gitCommonDir(), "ownit", feature);
 }
 
 export async function features(): Promise<string[]> {
-  const dir = path.join(await gitCommonDir(), "explain");
+  const dir = path.join(await gitCommonDir(), "ownit");
   if (!fs.existsSync(dir)) {
     return [];
   }
@@ -198,7 +198,7 @@ export async function seeded(feature: string): Promise<boolean> {
 
 /** The selected feature: the one saved for this workspace, else the only one there is. */
 export async function currentFeature(state: vscode.Memento): Promise<string | undefined> {
-  const saved = state.get<string>("explain.feature");
+  const saved = state.get<string>("ownit.feature");
   const all = await features();
   if (saved && all.includes(saved)) {
     return saved;

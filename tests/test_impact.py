@@ -1,12 +1,12 @@
-"""`explain show`, status history, and the recorded interview (contract 3)."""
+"""`ownit show`, status history, and the recorded interview (contract 3)."""
 
 import os
 from pathlib import Path
 
 from test_flow import code_step, git, repo, run, work  # noqa: F401 - repo is a fixture
 
-from explain import impact, state
-from explain.gitops import GitRepo
+from ownit import impact, state
+from ownit.gitops import GitRepo
 
 EXPLANATION = """Adds tags to Note.
 
@@ -94,7 +94,7 @@ def test_attest_uses_the_recorded_interview(repo):  # noqa: F811
 
     run("interview", "--assessment", "pass", "--summary", "Knew the normalization and the flag.", "--feature", "tags")
     stamp = run("attest", "--no-transcript-ok", "--interview", "passed", "--feature", "tags")["commit"]
-    note = git(repo, "notes", "--ref=refs/notes/explain", "show", stamp).stdout
+    note = git(repo, "notes", "--ref=refs/notes/ownit", "show", stamp).stdout
     assert "Knew the normalization and the flag." in note
     shared = Path(state.shared_dir(GitRepo(str(repo)), "tags"))
     assert (shared / state.INTERVIEW_FILE).exists()
@@ -104,7 +104,7 @@ def test_attest_uses_the_recorded_interview(repo):  # noqa: F811
     assert after["current"] is True and after["attested"] == stamp
     again = run("attest", "--no-transcript-ok", "--interview", "passed", "--feature", "tags")
     assert again["code"] == 3 and "already attested" in again["error"]
-    assert git(repo, "rev-parse", "refs/heads/explain/tags").stdout.strip() == stamp
+    assert git(repo, "rev-parse", "refs/heads/ownit/tags").stdout.strip() == stamp
 
 
 def test_progress_says_what_the_coder_is_on(repo):  # noqa: F811
@@ -125,7 +125,7 @@ def test_explain_test_runs_at_the_commit_in_a_scratch_copy(repo):  # noqa: F811
 
     py = f'"{sys.executable}" -c'  # portable across shells, Windows included
     c0 = code_step(repo, 0)["commit"]
-    cfg = repo / ".explain" / "config.json"
+    cfg = repo / ".ownit" / "config.json"
     check = f"{py} \"import pathlib; assert pathlib.Path('notes/model.py').exists(); print('ok')\""
     cfg.write_text(json.dumps({**json.loads(cfg.read_text()), "test_command": check}))
     passed = run("test", c0, "--feature", "tags")
@@ -145,8 +145,8 @@ def test_explain_test_runs_at_the_commit_in_a_scratch_copy(repo):  # noqa: F811
 
 
 def test_test_command_is_guessed_from_the_commit(tmp_path, monkeypatch):
-    from explain import testing
     from helpers import init_repo
+    from ownit import testing
 
     root = init_repo(tmp_path / "proj")
     project = GitRepo(str(root))
@@ -182,7 +182,7 @@ def test_has_xdist_is_false_when_xdist_is_not_installed(monkeypatch):
     import importlib.util
     import sys
 
-    from explain import testing
+    from ownit import testing
 
     def missing(name):
         raise ModuleNotFoundError(f"No module named '{name.split('.')[0]}'")  # what find_spec does without the parent

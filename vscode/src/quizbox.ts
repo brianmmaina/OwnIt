@@ -89,7 +89,7 @@ export function parseWhere(where: string): { file: string; start: number; end: n
 const SURE = ["Guess", "Fairly sure", "Sure"];
 
 export class QuizBox {
-  readonly controller = vscode.comments.createCommentController("explain-quiz", "Explain pre-flight check");
+  readonly controller = vscode.comments.createCommentController("ownit-quiz", "OwnIt pre-flight check");
   // One colour, unlike anything in a diff: an amber band with a strong left bar on the lines the question is about.
   private readonly highlight = vscode.window.createTextEditorDecorationType({
     backgroundColor: "rgba(255, 184, 0, 0.16)",
@@ -108,9 +108,9 @@ export class QuizBox {
   constructor(private readonly notes: Notes, private readonly send: (text: string) => void) {
     this.controller.options = { prompt: "Why (optional)", placeHolder: "Why you think so…" };
     this.subscriptions.push(
-      vscode.commands.registerCommand("explain.quizTrue", (reply: vscode.CommentReply) => this.answer(reply, "True")),
-      vscode.commands.registerCommand("explain.quizFalse", (reply: vscode.CommentReply) => this.answer(reply, "False")),
-      vscode.commands.registerCommand("explain.quizDontKnow", () => this.answerDontKnow()),
+      vscode.commands.registerCommand("ownit.quizTrue", (reply: vscode.CommentReply) => this.answer(reply, "True")),
+      vscode.commands.registerCommand("ownit.quizFalse", (reply: vscode.CommentReply) => this.answer(reply, "False")),
+      vscode.commands.registerCommand("ownit.quizDontKnow", () => this.answerDontKnow()),
       vscode.window.onDidChangeVisibleTextEditors(() => this.paint()),
     );
   }
@@ -148,11 +148,11 @@ export class QuizBox {
     const lines = `${file.start}${file.end > file.start ? `-${file.end}` : ""}`;
     const body = new vscode.MarkdownString(
       `**What this code does** · question ${number}${total ? ` of ${total}` : ""}${scope}\n\n${q.explanation}\n\n` +
-      `*The highlighted lines below (${lines}) show it. Answer the question in the Explain chat.*`,
+      `*The highlighted lines below (${lines}) show it. Answer the question in the OwnIt chat.*`,
     );
     const above = Math.max(file.start - 2, 0); // a comment box sits under its line: anchor it on the line above
     this.thread = this.controller.createCommentThread(uri, new vscode.Range(above, 0, above, 0), [
-      { body, mode: vscode.CommentMode.Preview, author: { name: "Explain" } },
+      { body, mode: vscode.CommentMode.Preview, author: { name: "OwnIt" } },
     ]);
     this.thread.label = `Pre-flight · ${commit.commit.slice(0, 7)} #${commit.step}`;
     this.thread.contextValue = "explainQuizExplanation";

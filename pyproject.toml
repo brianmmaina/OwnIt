@@ -3,26 +3,30 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "explain-core"
+name = "ownit"
 version = "0.0.1"
 description = "Incremental, explained review of agent-written code"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = []
-classifiers = ["Private :: Do Not Upload"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Quality Assurance",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-xdist>=3", "ruff>=0.5"]
 
 [project.scripts]
-explain = "explain.cli:main"
+ownit = "ownit.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-explain = ["profiles/*.md"]
+ownit = ["profiles/*.md"]
 
 [tool.ruff]
 line-length = 120
@@ -33,7 +37,7 @@ select = ["E", "F", "B", "I"]
 ignore = ["E402", "E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["explain", "helpers"]
+known-first-party = ["ownit", "helpers"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

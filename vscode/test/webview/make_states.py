@@ -16,10 +16,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
-from explain import scoping, state  # noqa: E402
-from explain.cli import main  # noqa: E402
-from explain.gitops import GitRepo  # noqa: E402
 from helpers import git, init_repo  # noqa: E402
+from ownit import scoping, state  # noqa: E402
+from ownit.cli import main  # noqa: E402
+from ownit.gitops import GitRepo  # noqa: E402
 
 FIXTURES = ROOT / "fixtures"
 OUT = Path(__file__).with_name("states.json")
@@ -183,8 +183,8 @@ def main_() -> None:
                         ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "-m", "notes app")
-        (repo / ".explain").mkdir()
-        (repo / ".explain" / "config.json").write_text(
+        (repo / ".ownit").mkdir()
+        (repo / ".ownit" / "config.json").write_text(
             json.dumps({"integration_branch": "main", "max_unverified": 3, "require_quiz": False}))
         old = os.getcwd()
         os.chdir(repo)

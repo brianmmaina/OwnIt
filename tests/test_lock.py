@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from explain import lock
-from explain.errors import EXIT_STALE, ExplainError
+from ownit import lock
+from ownit.errors import EXIT_STALE, OwnItError
 
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 
@@ -33,7 +33,7 @@ def test_busy_lock_times_out_with_exit_3(tmp_path, monkeypatch):
     monkeypatch.setattr(lock, "LOCK_TIMEOUT", 0.2)
     held = lock.lock_path(str(tmp_path))
     Path(held).write_text(json.dumps({"pid": os.getpid(), "host": "elsewhere"}))
-    with pytest.raises(ExplainError) as info:
+    with pytest.raises(OwnItError) as info:
         with lock.locked(str(tmp_path)):
             pass
     assert info.value.code == EXIT_STALE
@@ -63,7 +63,7 @@ def test_lock_of_a_dead_writer_is_cleared_at_once(tmp_path):
 def test_concurrent_writers_never_interleave(tmp_path):
     """Four processes appending under the lock give 4 x 50 whole lines."""
     code = (
-        "import os, sys\nfrom explain import lock\n"
+        "import os, sys\nfrom ownit import lock\n"
         "for i in range(50):\n"
         "    with lock.locked(sys.argv[1]):\n"
         "        with open(os.path.join(sys.argv[1], 'out.txt'), 'a', encoding='utf-8') as fh:\n"

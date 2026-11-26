@@ -1,4 +1,4 @@
-# Explain (alpha)
+# OwnIt (alpha)
 
 Review code an AI agent writes, one commit at a time, and understand each one before it goes in.
 
@@ -10,7 +10,7 @@ compatible) go with the PR.
 
 ## Install
 
-Explain installs from its source, so you (or your coding agent) can read the code before it runs. You need git,
+OwnIt installs from its source, so you (or your coding agent) can read the code before it runs. You need git,
 Node.js and access to the repository:
 
 ```bash
@@ -21,16 +21,16 @@ node installer/install.js
 
 The last command builds the extension from the code in that folder (`npm ci`, pinned by `package-lock.json`, then
 `npm run package` in `vscode/`) and installs it into VS Code. Add `--insiders` for VS Code Insiders or `--cursor` for
-Cursor. Then reload VS Code, open the folder of a git repository and click the Explain icon in the activity bar.
+Cursor. Then reload VS Code, open the folder of a git repository and click the OwnIt icon in the activity bar.
 
 To update: `git pull`, then run `node installer/install.js` again. If the installer can't find the `code` command,
 it tells you how to add it.
 
-The first time, Explain checks what it needs and offers a button for each missing piece:
+The first time, OwnIt checks what it needs and offers a button for each missing piece:
 
 | Needs | Why |
 | --- | --- |
-| Python 3.10 or newer | runs Explain's core (no packages to install). macOS's built-in `python3` is 3.9: the button installs a newer one |
+| Python 3.10 or newer | runs OwnIt's core (no packages to install). macOS's built-in `python3` is 3.9: the button installs a newer one |
 | git | the branches and records |
 | Claude Code, signed in | the command-line tool, on a Pro/Max plan or an API key (the Claude app alone is not enough). The planner, the coder and the explainer run on **your** account and count toward its limits |
 
@@ -46,7 +46,7 @@ The first time, Explain checks what it needs and offers a button for each missin
 a question). The answer appears in a box on those lines; reply in the box to ask a follow-up. It works without a
 feature running, and during a pre-flight check it explains the code without giving the answer away.
 
-Use a fresh clone or a throwaway branch: setting Explain up commits `.explain/` and `.claude/` to the branch you
+Use a fresh clone or a throwaway branch: setting OwnIt up commits `.ownit/` and `.claude/` to the branch you
 are on.
 
 **Tests.** The explainer runs your tests at each commit, in a scratch copy of it. It guesses the command (`npm test`
@@ -56,12 +56,12 @@ it under **Settings → Test command**. Install the project's dependencies in yo
 ## What goes where
 
 - Your code, the plan and your chat messages go to Anthropic through Claude Code, under your own account and
-  its settings, as with any Claude Code session. Explain has no server of its own.
-- Explain writes inside your repository: `.explain/`, `.claude/settings.json` and `.claude/skills/` (committed
-  when you set it up), and its records under `.git/explain/`. It pushes only when you attest.
+  its settings, as with any Claude Code session. OwnIt has no server of its own.
+- OwnIt writes inside your repository: `.ownit/`, `.claude/settings.json` and `.claude/skills/` (committed
+  when you set it up), and its records under `.git/ownit/`. It pushes only when you attest.
 
 ## Report a problem
 
 `…` menu on the **Commits** view → **Report a Problem**. It opens a filled-in report (versions, setup, the
 feature's state, recent log) and copies it. Add what happened, check it holds nothing private, and send it
-to the Explain team or open an issue.
+to the OwnIt team or open an issue.

@@ -1,4 +1,4 @@
-/* Explain theme: the only place colors, radii and spacing are defined (docs/THEME.md).
+/* OwnIt theme: the only place colors, radii and spacing are defined (docs/THEME.md).
  * Every token is built on VS Code's own theme variables, so the panel follows the user's light, dark or
  * high-contrast theme. views.css and any new view use these tokens, never a raw --vscode-* color or a hex value. */
 :root {

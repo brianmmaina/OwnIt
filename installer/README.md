@@ -1,6 +1,6 @@
 # Installer
 
-`install.js` builds the Explain VS Code extension from this clone and installs it. Plain Node, no dependencies.
+`install.js` builds the OwnIt VS Code extension from this clone and installs it. Plain Node, no dependencies.
 
 ```bash
 node installer/install.js              # VS Code
@@ -11,7 +11,7 @@ node installer/install.js --no-build   # install the VSIX the last build left, w
 
 Run it from the root of the repository. It warns if Python 3.10+, git or Claude Code is missing (the extension's
 first-run screen helps set them up), runs `npm ci` and `npm run package` in `vscode/`, then installs
-`vscode/explain-vscode-<version>.vsix` with the editor's `--install-extension` command.
+`vscode/ownit-vscode-<version>.vsix` with the editor's `--install-extension` command.
 
-Explain installs from source on purpose: what gets installed is exactly the code in this folder, which you or your
+OwnIt installs from source on purpose: what gets installed is exactly the code in this folder, which you or your
 agent can read first.

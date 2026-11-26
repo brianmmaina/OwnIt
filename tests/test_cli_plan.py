@@ -1,4 +1,4 @@
-"""`explain plan check` (docs/CONTRACT.md section 4)."""
+"""`ownit plan check` (docs/CONTRACT.md section 4)."""
 
 import json
 import shutil
@@ -6,18 +6,18 @@ from pathlib import Path
 
 import pytest
 
-from explain.cli import main
 from helpers import git, init_repo
+from ownit.cli import main
 
 FIXTURE_PLAN = Path(__file__).resolve().parents[1] / "fixtures" / "plan.md"
 
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    """A repo on explain-work/tags with the fixture plan at its root; cwd is the repo."""
+    """A repo on ownit-work/tags with the fixture plan at its root; cwd is the repo."""
     path = init_repo(tmp_path / "repo")
     git(path, "commit", "-q", "--allow-empty", "-m", "base")
-    git(path, "checkout", "-q", "-b", "explain-work/tags")
+    git(path, "checkout", "-q", "-b", "ownit-work/tags")
     shutil.copy(FIXTURE_PLAN, path / "plan.md")
     monkeypatch.chdir(path)
     return path
@@ -53,7 +53,7 @@ def test_json_flag_works_before_or_after_the_subcommand(repo, capsys, argv):
 
 def test_check_writes_nothing(repo, capsys):
     run(capsys, "plan", "check", "--json")
-    assert not (repo / ".git" / "explain").exists()
+    assert not (repo / ".git" / "ownit").exists()
 
 
 def test_check_invalid_plan(repo, capsys):

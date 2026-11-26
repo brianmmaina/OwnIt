@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from explain import scoping
-from explain.errors import EXIT_USAGE, ExplainError
+from ownit import scoping
+from ownit.errors import EXIT_USAGE, OwnItError
 
 PLAN = (Path(__file__).resolve().parents[1] / "fixtures" / "plan.md").read_text(encoding="utf-8")
 ME = "bmmaina@bu.edu"
@@ -25,13 +25,13 @@ def test_seed_holds_the_plan_verbatim(shared):
 
 
 def test_seed_twice_is_refused(shared):
-    with pytest.raises(ExplainError) as info:
+    with pytest.raises(OwnItError) as info:
         scoping.seed(shared, PLAN)
     assert info.value.code == EXIT_USAGE
 
 
 def test_unseeded_feature_is_a_usage_error(tmp_path):
-    with pytest.raises(ExplainError) as info:
+    with pytest.raises(OwnItError) as info:
         scoping.open_entries(str(tmp_path))
     assert info.value.code == EXIT_USAGE
 
@@ -59,7 +59,7 @@ def test_resolve_moves_the_entry_and_ids_never_repeat(shared):
 
 
 def test_resolve_unknown_entry(shared):
-    with pytest.raises(ExplainError) as info:
+    with pytest.raises(OwnItError) as info:
         scoping.resolve(shared, "S9", "abc")
     assert info.value.code == EXIT_USAGE
 
@@ -76,13 +76,13 @@ def test_round_trip(shared):
 
 @pytest.mark.parametrize("kind,step", [("patch", None), ("steer", 2), ("approve", 1)])
 def test_bad_entries_are_refused(shared, kind, step):
-    with pytest.raises(ExplainError) as info:
+    with pytest.raises(OwnItError) as info:
         scoping.add_entry(shared, kind, "x", ME, step=step, sha="abc" if step is not None else None)
     assert info.value.code == EXIT_USAGE
 
 
 def test_note_cannot_fake_a_heading(shared):
-    with pytest.raises(ExplainError):
+    with pytest.raises(OwnItError):
         scoping.add_entry(shared, "steer", "ok\n## Resolved", ME)
 
 

@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from explain.cli import main
+from ownit.cli import main
 
 MODULES = [
     "errors", "gitops", "harness", "profiles", "config", "install", "plan", "lock",
@@ -15,11 +15,11 @@ MODULES = [
 
 @pytest.mark.parametrize("name", MODULES)
 def test_module_imports(name):
-    importlib.import_module(f"explain.{name}")
+    importlib.import_module(f"ownit.{name}")
 
 
 def test_version_json(capsys):
     assert main(["--version", "--json"]) == 0
     info = json.loads(capsys.readouterr().out)
-    assert info["contract"] == 3
+    assert info["contract"] == 4
 

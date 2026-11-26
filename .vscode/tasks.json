@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "explain: compile extension",
+      "label": "ownit: compile extension",
       "type": "npm",
       "script": "compile",
       "path": "vscode",

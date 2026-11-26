@@ -37,7 +37,7 @@ def notes(dest, tmp_path, *args):
 def test_six_steps_each_with_its_trailer(repo):
     dest, commits = repo
     assert len(commits) == 7
-    trailers = git(dest, "log", "--reverse", "--format=%(trailers:key=Explain-Step,valueonly)", "main..HEAD")
+    trailers = git(dest, "log", "--reverse", "--format=%(trailers:key=OwnIt-Step,valueonly)", "main..HEAD")
     assert [t for t in trailers.split() if t] == [f"#{n}" for n in range(6)]
 
 

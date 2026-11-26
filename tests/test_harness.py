@@ -5,8 +5,8 @@ import sys
 
 import pytest
 
-from explain import harness as attest
 from helpers import git, init_repo
+from ownit import harness as attest
 
 ClaudeCodeAdapter = attest.ClaudeCodeAdapter
 GenericFileAdapter = attest.GenericFileAdapter
@@ -28,7 +28,7 @@ def test_resolution_order_override_wins(tmp_path):
     f = tmp_path / "t.log"
     f.write_bytes(b"hello")
     env = {
-        "EXPLAIN_TRANSCRIPT_FILE": str(f),
+        "OWNIT_TRANSCRIPT_FILE": str(f),
         "CLAUDE_CODE_SESSION_ID": "cc-1",
     }
     a = resolve_adapter(env)
@@ -43,7 +43,7 @@ def test_resolution_claude_then_none(tmp_path):
     assert isinstance(a, ClaudeCodeAdapter)
     assert a.harness_id == "claude-code"
     assert resolve_adapter({}) is None
-    assert resolve_adapter({"EXPLAIN_TRANSCRIPT_FILE": "  "}) is None  # whitespace stripped
+    assert resolve_adapter({"OWNIT_TRANSCRIPT_FILE": "  "}) is None  # whitespace stripped
 
 
 def test_generic_missing_file_degrades_to_none(tmp_path):

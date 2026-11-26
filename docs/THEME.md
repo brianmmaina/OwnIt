@@ -1,6 +1,6 @@
 # Theme
 
-The Explain panel should look like one tool, not a set of separate views. These rules keep it that way.
+The OwnIt panel should look like one tool, not a set of separate views. These rules keep it that way.
 The tokens live in `vscode/media/theme.css`. Every webview loads it before `views.css`.
 
 ## Rule 1: tokens only

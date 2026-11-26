@@ -21,7 +21,7 @@ export type HighlightContext = {
 };
 
 export class Highlights implements vscode.Disposable {
-  readonly controller = vscode.comments.createCommentController("explain-selection", "Explain this");
+  readonly controller = vscode.comments.createCommentController("ownit-selection", "Explain this");
   private readonly sessions = new WeakMap<vscode.CommentThread, { session?: string; cwd: string; where: string }>();
   private readonly running = new Set<ChildProcess>();
 
@@ -59,7 +59,7 @@ export class Highlights implements vscode.Disposable {
     const thread = this.controller.createCommentThread(doc.uri, lines, [
       comment(question || "Explain this.", "You"),
     ]);
-    thread.label = `Explain · ${where}`;
+    thread.label = `OwnIt · ${where}`;
     thread.canReply = true;
     thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
     const cwd = this.context.cwd(doc.uri);
@@ -86,13 +86,13 @@ export class Highlights implements vscode.Disposable {
   private async answer(thread: vscode.CommentThread, prompt: string): Promise<void> {
     const known = this.sessions.get(thread)!;
     const before = thread.comments;
-    thread.comments = [...before, comment("*Thinking…*", "Explain")];
+    thread.comments = [...before, comment("*Thinking…*", "OwnIt")];
     thread.canReply = false;
     const result = await this.run(prompt, known.cwd, known.session);
     if (result.session) {
       known.session = result.session;
     }
-    thread.comments = [...before, comment(result.error ? `⚠️ ${result.error}` : result.text, "Explain")];
+    thread.comments = [...before, comment(result.error ? `⚠️ ${result.error}` : result.text, "OwnIt")];
     thread.canReply = true;
   }
 
