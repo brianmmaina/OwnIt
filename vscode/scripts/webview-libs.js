@@ -1,9 +1,9 @@
-// Copies mermaid's browser build next to the chat page (media/), where the webview loads it. The Explainer chat
-// renders ```mermaid blocks with it; nothing else loads it. Re-run by `npm run compile`.
+// Copies the chat page's browser libraries next to it (media/), where the webview loads them: mermaid renders
+// ```mermaid blocks, and Pele (sets the global `pele`) draws flowcharts. Nothing else loads them. Re-run by
+// `npm run compile`.
 const fs = require("fs");
 const path = require("path");
 
-// Pele's browser build (sets the global `pele`) goes there too, for the flowchart viewer.
 const copies = [
   [require.resolve("mermaid/dist/mermaid.min.js"), "mermaid.min.js"],
   // pele's exports map hides dist/pele.global.js, so find it next to the main entry.

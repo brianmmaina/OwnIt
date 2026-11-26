@@ -8,7 +8,9 @@ import * as vscode from "vscode";
 import * as c from "./cli";
 import { fileAt, Notes, GitFiles, openCompare, openFile, SCHEME } from "./diff";
 import { aboutEngineer, agent, bundled, check, checked, PROFILES, setup, you } from "./core";
-import { chatKey, Explainer, Message } from "./explainer";
+// Not the same "agent": core's agent() reads Claude Code's command and models from settings; the ./agent module
+// is the Explainer class, the running Claude Code session behind the chat and the background writer.
+import { chatKey, Explainer, Message } from "./agent";
 import { hideQuizAnswers } from "./events";
 import { parseWhere, pickStatements, QuizBox, shuffleChoices, TrueFalse, trueFalseBlocks } from "./quizbox";
 import { Highlights } from "./selection";
@@ -65,7 +67,7 @@ let chatView: ChatPanel;
 let settingsView: SettingsPanel;
 let planningBusy = false; // the last busy state the planning view was drawn with
 let explainer: Explainer;
-let writer: Explainer; // explains new commits in the background (see Role in explainer.ts)
+let writer: Explainer; // explains new commits in the background (see Role in agent.ts)
 let general: Explainer; // the chat with no feature (General chats in the chat list)
 let quizzer: Explainer; // prepares each commit's approval quiz in the background, on its own model (explain.quizModel)
 /** Quiz rounds prepared ahead of time, by commit: shown the moment the engineer presses Approve. */
