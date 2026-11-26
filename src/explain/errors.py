@@ -2,12 +2,10 @@
 
 from datetime import datetime, timezone
 
-EXIT_OK = 0
 EXIT_USAGE = 2
-EXIT_STALE = 3  # window full, stale fingerprint, moved branch
+EXIT_STALE = 3  # window full, not the next commit to review, moved ref, lock timeout
 EXIT_PROFILE = 5
 EXIT_GIT = 6
-EXIT_MODEL = 8  # model API failure (new in Explain)
 
 
 # --- salvaged: jerrylin96/git-signoff skills/git-signoff/attest.py lines 208-217 @ c892880 (AttestError renamed ExplainError) ---

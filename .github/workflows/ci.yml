@@ -14,7 +14,7 @@ jobs:
         os: [ubuntu-latest]
         python-version: ["3.10", "3.13"]
         include:
-          # NFR-4: the ledger lock must work on all three platforms
+          # NFR-4: the shared-dir lock must work on all three platforms
           - os: windows-latest
             python-version: "3.13"
           - os: macos-latest

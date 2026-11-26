@@ -1,11 +1,12 @@
 {
   "name": "explain-vscode",
   "displayName": "Explain",
-  "description": "Review agent-written code batch by batch, with explanations.",
-  "version": "0.0.1",
+  "description": "Review agent-written code commit by commit, with explanations.",
+  "version": "0.1.1",
   "publisher": "explain-lab",
   "private": true,
   "license": "MIT",
+  "icon": "media/icon.png",
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -14,7 +15,7 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "workspaceContains:.explain/config.json"
+    "onStartupFinished"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -30,47 +31,146 @@
         {
           "id": "explain",
           "title": "Explain",
-          "icon": "media/explain.svg"
+          "icon": "media/icon.svg"
         }
       ]
     },
     "views": {
       "explain": [
         {
-          "id": "explain.plan",
-          "name": "Plan"
-        },
-        {
-          "id": "explain.overview",
-          "name": "Batch",
-          "type": "webview"
+          "type": "webview",
+          "id": "explain.commits",
+          "name": "Review"
         }
       ]
     },
     "commands": [
       {
         "command": "explain.init",
-        "title": "Explain: Initialize Repository"
+        "title": "Initialize Repository",
+        "category": "Explain"
       },
       {
-        "command": "explain.verify",
-        "title": "Explain: Verify Batch"
+        "command": "explain.start",
+        "title": "Start a Feature",
+        "category": "Explain",
+        "icon": "$(add)"
       },
       {
-        "command": "explain.patch",
-        "title": "Explain: Patch Batch"
+        "command": "explain.discard",
+        "title": "Discard Feature",
+        "category": "Explain",
+        "icon": "$(trash)"
       },
       {
-        "command": "explain.reject",
-        "title": "Explain: Reject Batch"
+        "command": "explain.selectFeature",
+        "title": "Select Feature",
+        "category": "Explain",
+        "icon": "$(list-selection)"
       },
       {
-        "command": "explain.steer",
-        "title": "Explain: Steer the Coder"
+        "command": "explain.showCoder",
+        "title": "Show the Coder",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.showChat",
+        "title": "Show the Explainer",
+        "category": "Explain",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "explain.launchCoder",
+        "title": "Open the Coder's Terminal",
+        "category": "Explain",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "explain.restartExplainer",
+        "title": "Restart the Explainer",
+        "category": "Explain",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "explain.explainAgain",
+        "title": "Write Missing Commit Explanations",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.stopChat",
+        "title": "Stop the Chat's Reply",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.refresh",
+        "title": "Refresh",
+        "category": "Explain",
+        "icon": "$(refresh)"
       },
       {
         "command": "explain.openPlan",
-        "title": "Explain: Open Plan"
+        "title": "Open scoping.md",
+        "category": "Explain",
+        "icon": "$(book)"
+      },
+      {
+        "command": "explain.steer",
+        "title": "Steer the Coder",
+        "category": "Explain",
+        "icon": "$(megaphone)"
+      },
+      {
+        "command": "explain.attest",
+        "title": "Attest and Open PR",
+        "category": "Explain",
+        "icon": "$(verified)"
+      },
+      {
+        "command": "explain.replyNote",
+        "title": "Ask the Explainer",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.quizTrue",
+        "title": "True",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.quizFalse",
+        "title": "False",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.quizDontKnow",
+        "title": "I don't know",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.settings",
+        "title": "Settings",
+        "category": "Explain",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "explain.explainSelection",
+        "title": "Explain This",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.askAboutSelection",
+        "title": "Ask About This…",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.selectionReply",
+        "title": "Ask",
+        "category": "Explain"
+      },
+      {
+        "command": "explain.reportProblem",
+        "title": "Report a Problem",
+        "category": "Explain",
+        "icon": "$(report)"
       }
     ],
     "configuration": {
@@ -79,21 +179,260 @@
         "explain.pythonPath": {
           "type": "string",
           "default": "",
-          "description": "Python 3.10+ used to run the bundled core."
+          "description": "Python 3.10+ with explain-core installed, for working on the core. Empty: use the core bundled in the extension."
+        },
+        "explain.claudePath": {
+          "type": "string",
+          "default": "",
+          "description": "Claude Code executable for the agents. Empty: `claude` from PATH."
+        },
+        "explain.coderModel": {
+          "type": "string",
+          "enum": [
+            "default",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "default": "default",
+          "description": "Model for the coder. default: whatever Claude Code is set to."
+        },
+        "explain.explainerModel": {
+          "type": "string",
+          "enum": [
+            "default",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "default": "default",
+          "description": "Model for grill-me, the explainer and the pre-flight check. default: whatever Claude Code is set to."
+        },
+        "explain.quizModel": {
+          "type": "string",
+          "enum": [
+            "default",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "default": "default",
+          "description": "Model that prepares each commit's pre-flight check questions in the background. A faster one (sonnet, haiku) has them ready sooner. default: the explainer's model."
+        },
+        "explain.you.profile": {
+          "type": "string",
+          "enum": [
+            "student",
+            "domain-scientist",
+            "software-engineer",
+            "custom"
+          ],
+          "enumDescriptions": [
+            "Learning to code: detailed, assumes little",
+            "Research code: detailed on the code, at home in the science",
+            "Professional developer: brief, assumes a lot",
+            "Set detail and familiarity yourself"
+          ],
+          "default": "custom",
+          "description": "Who you are, so the explainer pitches its explanations at you. Picking one sets detail and familiarity."
+        },
+        "explain.you.about": {
+          "type": "string",
+          "default": "",
+          "description": "Anything else the explainer should know about you: your background, what you want from explanations."
+        },
+        "explain.explainer.detail": {
+          "type": "string",
+          "enum": [
+            "brief",
+            "standard",
+            "detailed"
+          ],
+          "default": "standard",
+          "description": "How much the explainer says per commit."
+        },
+        "explain.explainer.familiarity": {
+          "type": "string",
+          "enum": [
+            "new",
+            "familiar",
+            "expert"
+          ],
+          "enumDescriptions": [
+            "New to this codebase",
+            "Familiar with it",
+            "Know it well"
+          ],
+          "default": "familiar",
+          "description": "How well you know this codebase."
+        },
+        "explain.explainer.walkthrough": {
+          "type": "boolean",
+          "default": true,
+          "description": "Walk you through each commit as it comes up (the explanation is posted either way)."
+        },
+        "explain.explainer.fullInChat": {
+          "type": "boolean",
+          "default": true,
+          "description": "Post each commit's full explanation in the Explainer chat. The Review panel always shows a short summary with the impact; the full text stays one click away there."
+        },
+        "explain.explainer.summaryStyle": {
+          "type": "string",
+          "enum": ["bullets", "paragraph"],
+          "enumDescriptions": ["One bullet per point", "The explanation's opening paragraph as written"],
+          "default": "bullets",
+          "description": "How the Review panel shows each commit's short summary."
         }
       }
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "explain.steer",
+          "when": "view == explain.commits",
+          "group": "navigation@1"
+        },
+        {
+          "command": "explain.openPlan",
+          "when": "view == explain.commits",
+          "group": "navigation@2"
+        },
+        {
+          "command": "explain.launchCoder",
+          "when": "view == explain.commits",
+          "group": "navigation@4"
+        },
+        {
+          "command": "explain.showChat",
+          "when": "view == explain.commits",
+          "group": "navigation@3"
+        },
+        {
+          "command": "explain.refresh",
+          "when": "view == explain.commits",
+          "group": "navigation@5"
+        },
+        {
+          "command": "explain.settings",
+          "when": "view == explain.commits",
+          "group": "navigation@6"
+        },
+        {
+          "command": "explain.start",
+          "when": "view == explain.commits",
+          "group": "1_feature@1"
+        },
+        {
+          "command": "explain.reportProblem",
+          "when": "view == explain.commits",
+          "group": "3_help@1"
+        },
+        {
+          "command": "explain.selectFeature",
+          "when": "view == explain.commits",
+          "group": "1_feature@2"
+        },
+        {
+          "command": "explain.attest",
+          "when": "view == explain.commits",
+          "group": "2_feature@1"
+        },
+        {
+          "command": "explain.init",
+          "when": "view == explain.commits",
+          "group": "2_feature@2"
+        },
+        {
+          "command": "explain.discard",
+          "when": "view == explain.commits",
+          "group": "2_feature@3"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "explain.replyNote",
+          "group": "inline",
+          "when": "commentController == explain-notes"
+        },
+        {
+          "command": "explain.quizTrue",
+          "group": "inline@1",
+          "when": "commentController == explain-quiz && commentThread == explainQuiz"
+        },
+        {
+          "command": "explain.quizFalse",
+          "group": "inline@2",
+          "when": "commentController == explain-quiz && commentThread == explainQuiz"
+        },
+        {
+          "command": "explain.quizDontKnow",
+          "group": "inline@3",
+          "when": "commentController == explain-quiz && commentThread == explainQuiz"
+        },
+        {
+          "command": "explain.selectionReply",
+          "group": "inline",
+          "when": "commentController == explain-selection"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "explain.replyNote",
+          "when": "false"
+        },
+        {
+          "command": "explain.quizTrue",
+          "when": "false"
+        },
+        {
+          "command": "explain.quizFalse",
+          "when": "false"
+        },
+        {
+          "command": "explain.quizDontKnow",
+          "when": "false"
+        },
+        {
+          "command": "explain.askAboutSelection",
+          "when": "editorIsOpen"
+        },
+        {
+          "command": "explain.explainSelection",
+          "when": "editorIsOpen"
+        },
+        {
+          "command": "explain.selectionReply",
+          "when": "false"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "explain.explainSelection",
+          "group": "explain@1"
+        },
+        {
+          "command": "explain.askAboutSelection",
+          "group": "explain@2"
+        }
+      ]
     }
   },
   "scripts": {
-    "compile": "esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
-    "package": "vsce package",
-    "test": "echo 'extension tests arrive in sprint 5'"
+    "compile": "tsc --noEmit -p . && node scripts/copy-mermaid.js && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
+    "package": "npm run compile && npm run bundle-core && vsce package --no-dependencies && node scripts/bundle-core.js --clean",
+    "test": "esbuild test/events.test.ts test/ask.test.ts --bundle --platform=node --outdir=out && node --test out/events.test.js out/ask.test.js",
+    "bundle-core": "node scripts/bundle-core.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^2.26.0",
     "esbuild": "^0.21.0",
-    "typescript": "^5.4.0",
-    "@vscode/vsce": "^2.26.0"
+    "mermaid": "^11.4.1",
+    "typescript": "^5.4.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/brianmmaina/explain"
   }
 }

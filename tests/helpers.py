@@ -12,10 +12,7 @@ def git(path, *args, check=True):
 
 def init_repo(path, branch="main"):
     path.mkdir(parents=True, exist_ok=True)
-    git(path, "init", "-q", "-b", branch)
-    git(path, "config", "user.email", "tester@example.com")
-    git(path, "config", "user.name", "Tester")
-    git(path, "config", "commit.gpgsign", "false")
+    git(path, "init", "-q", "-b", branch)  # identity and gpgsign come from conftest's GIT_CONFIG_* (one git call)
     return path
 
 

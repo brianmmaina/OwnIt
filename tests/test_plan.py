@@ -160,7 +160,7 @@ def test_rejects_malformed_dependency():
 
 
 def test_revision_format():
-    """FR-7: plan_rev is part of every batch fingerprint."""
+    """FR-7: plan_rev is "sha256:" and 64 hex digits."""
     rev = revision(GOOD)
     assert rev.startswith("sha256:") and len(rev) == len("sha256:") + 64
 
