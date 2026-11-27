@@ -5,6 +5,20 @@ commits; an explaining agent walks you through each one and runs a short pre-fli
 get more than N unreviewed commits ahead. Alpha. The flow is [docs/FLOW.md](docs/FLOW.md); the core/extension
 interface is [docs/CONTRACT.md](docs/CONTRACT.md); the user guide is [vscode/README.md](vscode/README.md).
 
+## Quick start
+
+OwnIt was called Explain, which is why the repository is still `explain.git`.
+
+```bash
+git clone https://github.com/brianmmaina/explain.git
+cd explain
+node installer/install.js            # add --insiders or --cursor for those editors
+```
+
+Then reload VS Code, open the folder of a git repository and click the OwnIt icon in the activity bar. The first
+time, OwnIt checks what it needs and offers a button for each missing piece. Then click **New feature**. The full
+steps are in [Install](#install) below.
+
 ## Install
 
 OwnIt installs from its source, so you (or your coding agent) can read every line before it runs.
