@@ -1125,6 +1125,9 @@ async function launchCoder(feature: string): Promise<void> {
     name: CODER,
     cwd: path.join(await c.sharedDir(feature), "work"),
     location: vscode.TerminalLocation.Panel,
+    // Python extensions type `source .venv/bin/activate` into every new terminal, which interrupted the coder just
+    // after it started. They leave hideFromUser terminals alone; show() below still puts this one in front.
+    hideFromUser: true,
   });
   term.show(true);
   // bypassPermissions: the coder works in .git/ownit/<f>/work, and Claude Code asks before every change under .git
