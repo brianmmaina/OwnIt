@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Row, Status } from "../src/cli";
-import { allowRule, briefOf, forDisplay, tagMessages, timeline } from "../src/present";
+import { allowRule, briefOf, forDisplay, isQuizAnswer, tagMessages, timeline } from "../src/present";
 
 const row = (commit: string, step: number, verdict: Row["verdict"], extra: Partial<Row> = {}): Row =>
   ({ commit, step, resolves: null, subject: `step ${step}`, explained: true, verdict, quiz: null, ...extra });
@@ -62,4 +62,14 @@ test("allow rules cover plain commands and refuse chains", () => {
   assert.equal(allowRule("Bash", "cd x && rm -rf y"), null);
   assert.equal(allowRule("Edit", null), "Edit");
   assert.equal(allowRule(null, "ls"), null);
+});
+
+test("a quiz answer is True, False, a choice letter or I don't know; anything else is a message", () => {
+  for (const answer of ["True", "false\nConfidence: sure", "A) Nothing; your setup commit exists only locally.\nConfidence: fairly sure",
+    "C", "I don't know.", "I don't know"]) {
+    assert.ok(isQuizAnswer(answer), answer);
+  }
+  for (const message of ["Ready to sign off.", "Also, why does it push?", "A question about Q2", "Truly odd"]) {
+    assert.ok(!isQuizAnswer(message), message);
+  }
 });

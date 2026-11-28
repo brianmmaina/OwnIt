@@ -1096,10 +1096,15 @@
           <span class="muted small">${batch.index ? `${batch.results.filter(Boolean).length} of ${batch.index} right so far · ` : ""}${tfCount - batch.index} left</span></div>` : "";
       const el = card("quiz-tf", `${label}${scope ? ` · ${scope}` : ""}`,
         `${progress}${field("Explanation") ? `<div class="tf-explanation"><span class="tf-part">What this code does</span>${esc(field("Explanation"))}</div>` : ""}
-         ${field("Where") ? `<div class="tf-where small">Where to look: ${esc(field("Where"))} (highlighted in the editor)</div>` : ""}
+         ${field("Where") ? `<div class="tf-where small">Where to look: <a href="#" class="tf-where-link" data-where="${esc(field("Where"))}">${esc(field("Where"))}</a></div>` : ""}
          ${statement ? `<div class="tf-part muted small">${batch && batch.options && batch.options[i] ? "Question: pick one" : "Question: is this true or false?"}</div>
          <div class="tf-statement"><b>${esc(statement)}</b></div>` : ""}`);
-      el.append(quiz((batch && batch.options && batch.options[i]) || ["True", "False"], live && !!statement));
+      el.append(quiz((batch && batch.options && batch.options[i]) || ["True", "False"], live && !!statement, batch ? i : undefined));
+      // Opens those lines beside the chat without taking focus (a plain file:line link opened a diff instead).
+      el.querySelector(".tf-where-link")?.addEventListener("click", (e) => {
+        e.preventDefault();
+        post({ type: "openQuizLine", where: e.currentTarget.dataset.where });
+      });
       return el;
     };
     block("truefalse", tfCard);
@@ -1181,7 +1186,8 @@
   setInterval(tick, 1000);
 
   const SURE = ["Guess", "Fairly sure", "Sure"];
-  function quiz(options, live) {
+  // question: the card's number in a round the extension asks, sent with the answer so a stale click is dropped.
+  function quiz(options, live, question) {
     const el = document.createElement("div");
     el.className = "card quiz";
     el.innerHTML = `<div class="options">${options.map((o, i) => `<button class="secondary option" data-i="${i}" ${live ? "" : "disabled"}>${esc(o)}</button>`).join("")}</div>
@@ -1206,11 +1212,21 @@
       sure = b.dataset.sure;
       ready();
     }));
+    // One answer per card: it locks as soon as it is sent, before the extension moves on to the next question.
+    let sent = false;
+    const answered = (text) => {
+      if (sent) return;
+      sent = true;
+      el.querySelectorAll("button, textarea").forEach((b) => { b.disabled = true; });
+      el.querySelector(".dont-know").hidden = true;
+      send.textContent = "Sent";
+      post({ type: "send", text, ...(question === undefined ? {} : { question }) });
+    };
     send.addEventListener("click", () => {
       const why = el.querySelector("textarea").value.trim();
-      post({ type: "send", text: `${pick}\nConfidence: ${sure.toLowerCase()}${why ? `\nWhy: ${why}` : ""}` });
+      answered(`${pick}\nConfidence: ${sure.toLowerCase()}${why ? `\nWhy: ${why}` : ""}`);
     });
-    el.querySelector(".dont-know").addEventListener("click", (e) => { e.preventDefault(); post({ type: "send", text: "I don't know." }); });
+    el.querySelector(".dont-know").addEventListener("click", (e) => { e.preventDefault(); answered("I don't know."); });
     return el;
   }
 

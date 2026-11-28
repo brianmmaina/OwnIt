@@ -13,7 +13,7 @@ import { aboutEngineer, agent, bundled, check, checked, PROFILES, setup, you } f
 import { chatKey, Explainer, Message } from "./agent";
 import { hideQuizAnswers } from "./events";
 import { parseWhere, pickStatements, QuizBox, shuffleChoices, TrueFalse, trueFalseBlocks } from "./quizbox";
-import { allowRule, briefOf, forDisplay, tagMessages, timeline } from "./present";
+import { allowRule, briefOf, forDisplay, isQuizAnswer, tagMessages, timeline } from "./present";
 import { Highlights } from "./selection";
 import { ChatPanel, filesColumn, SettingsPanel, View } from "./views";
 
@@ -84,6 +84,32 @@ let quizBox: QuizBox | undefined;
 const doneBatches = new Set<string>();
 type Batch = { sha: string; key: string; questions: TrueFalse[]; index: number; answers: string[]; results: boolean[]; lines: string[]; right: number };
 let batch: Batch | undefined;
+/** The round just answered, with the explainer message that asked it: until the explainer replies, its cards stay
+ * drawn as answered instead of turning back into clickable ones. */
+let finished: { batch: Batch; text: string } | undefined;
+/** Answers are recorded (`ownit quiz`) in order, behind the cards: the next card shows without waiting for the CLI. */
+let recording: Promise<void> = Promise.resolve();
+
+/** What the chat needs to draw a round's cards. */
+function roundView(b: Batch): object {
+  return { index: b.index, answers: b.answers, results: b.results,
+    statements: b.questions.map((q) => q.choice ? q.choice.question : q.statement),
+    options: b.questions.map((q) => q.choice?.options ?? null) };
+}
+
+/** The round the chat should draw: the one being asked, else the one just answered while its message is still the
+ * explainer's last. */
+function chatRound(): object | undefined {
+  if (batch) {
+    return roundView(batch);
+  }
+  const last = [...explainer.messages].reverse().find((m) => m.role === "explainer");
+  if (finished && last?.text === finished.text) {
+    return roundView(finished.batch);
+  }
+  finished = undefined;
+  return undefined;
+}
 
 /** The round in progress and the finished ones, kept in workspaceState: after a reload the round resumes at the same
  * question with the same picked statements, instead of being asked (and recorded) again from the start. */
@@ -552,11 +578,6 @@ function openQuizQuestion(): string | undefined {
   return last ? last.text.slice(-1500) : "A pre-flight check question is open in the chat.";
 }
 
-/** An answer as the quiz card and the box send it: True or False first, or "I don't know." */
-function isQuizAnswer(text: string): boolean {
-  const first = text.split("\n")[0].trim();
-  return /^(true|false)$/i.test(first) || /^I don't know\.?$/i.test(first);
-}
 
 /** While a round runs, anything else sent to the explainer would be recorded as an answer, or end the round's cards
  * in the chat. It is held: the text goes back into the chat's box, to send once the round is answered. */
@@ -564,13 +585,16 @@ function holdDuringRound(text?: string): void {
   if (text) {
     chatView.tell({ type: "held", text });
   }
-  vscode.window.showInformationMessage("A pre-flight check is running. Answer the question (True, False or I don't know) " +
+  vscode.window.showInformationMessage("A pre-flight check is running. Answer the question (pick an answer, or I don't know) " +
     "first; your message is kept in the chat box. Or cancel the check in the Review panel.");
 }
 
 /** An answer from the chat card or the box. During a batched round it is recorded here and the next question asked;
  * after the last one the explainer gets every result in one message. Otherwise it goes to the explainer as before. */
-async function answerOrSend(text: string): Promise<void> {
+async function answerOrSend(text: string, question?: number): Promise<void> {
+  if (typeof question === "number" && batch?.index !== question) {
+    return; // checked again here: two quick clicks can both pass the check in onMessage before either gets here
+  }
   if (!batch || batch.sha !== quizTarget()) {
     batch = undefined;
     explainer.send(text);
@@ -585,13 +609,15 @@ async function answerOrSend(text: string): Promise<void> {
   const confidence = /^Confidence:\s*(.+)$/im.exec(text)?.[1].trim().toLowerCase();
   const why = /^Why:\s*(.+)$/im.exec(text)?.[1].trim() ?? "";
   const correct = given === q.answer;
-  try {
-    if (!signoff) await c.cli(["quiz", batch.sha, "--feature", status!.feature, "--answer", given, "--round", String(q.round),
+  if (!signoff) {
+    // Recorded behind the cards (the CLI is slow to start), one answer after another so the log keeps their order.
+    const args = ["quiz", batch.sha, "--feature", status!.feature, "--answer", given, "--round", String(q.round),
       "--kind", q.kind, "--scope", q.scope || "commit", "--statement", q.statement, "--correct", String(correct),
       "--where", q.where, "--explanation", q.explanation, ...(confidence ? ["--confidence", confidence] : []),
-      ...(why ? ["--why", why] : [])]);
-  } catch (err) {
-    console.error(`OwnIt quiz: could not record the answer: ${(err as Error).message}`);
+      ...(why ? ["--why", why] : [])];
+    recording = recording.then(() => c.cli(args)).then(() => undefined, (err) => {
+      console.error(`OwnIt quiz: could not record the answer: ${(err as Error).message}`);
+    });
   }
   const shownAnswer = given === "dont-know" ? "I don't know"
     : q.choice ? given.toUpperCase() : given === "true" ? "True" : "False";
@@ -605,17 +631,24 @@ async function answerOrSend(text: string): Promise<void> {
   if (batch.index < batch.questions.length) {
     postChat();
     if (!signoff) {
-      const sha = batch.sha;
-      const show = shown?.show.commit === sha ? shown.show : await c.cli<c.Show>(["show", sha, "--feature", status!.feature]);
-      await quizBox?.ask(show, batch.questions[batch.index], batch.index + 1, batch.questions.length, batch.results);
+      const round = batch; // the next answer may change the batch while `ownit show` runs
+      const show = shown?.show.commit === round.sha ? shown.show
+        : await c.cli<c.Show>(["show", round.sha, "--feature", status!.feature]);
+      if (batch === round && round.index < round.questions.length) {
+        await quizBox?.ask(show, round.questions[round.index], round.index + 1, round.questions.length, round.results);
+      }
     }
     return;
   }
   const done = batch;
   doneBatches.add(done.key); // the explainer's message still holds the round until it replies: do not ask it again
   batch = undefined;
+  const asked = [...explainer.messages].reverse().find((m) => m.role === "explainer");
+  finished = asked ? { batch: done, text: asked.text } : undefined;
   saveBatch();
   quizBox?.clear();
+  postChat(); // the last card shows its answer at once, instead of staying clickable until the explainer replies
+  await recording; // every answer is in before the explainer is told they are recorded
   const recorded = signoff ? "the signoff interview's, not recorded with ownit quiz"
     : "already recorded with ownit quiz; do not record them again";
   const ahead = preparedFor?.sha === done.sha
@@ -769,9 +802,7 @@ async function postChat(): Promise<void> {
     activity: explainer.activity,
     since: explainer.since, // the turn's start, for the elapsed time next to the activity
     // A batched quiz round: which question is up and what was answered so far (the chat shows one card at a time).
-    quizBatch: batch ? { index: batch.index, answers: batch.answers, results: batch.results,
-      statements: batch.questions.map((q) => q.choice ? q.choice.question : q.statement),
-      options: batch.questions.map((q) => q.choice?.options ?? null) } : undefined,
+    quizBatch: chatRound(),
     running: explainer.running,
     draft: explainer.draft ? await render(forDisplay(hideQuizAnswers(explainer.draft))) : "", // no quiz answers while streaming
     // the read gate, for the chat's "Check your understanding" cards
@@ -1020,7 +1051,7 @@ function automate(feature: string): void {
     walkThrough(next).catch((err) => explainer.note(`Could not load ${next.commit.slice(0, 7)}: ${err.message}`));
     return;
   }
-  if (interviewDue && !status.interview?.current) {
+  if (interviewDue && !status.interview?.current && !roundRunning()) {
     interviewDue = false;
     explainer.note("Signoff interview");
     showFeatureChat();
@@ -1366,6 +1397,14 @@ async function onMessage(message: any): Promise<void> {
         await attest();
         break;
       case "send": {
+        // A round's card says which question it answers: a second click, or a click on a card already answered,
+        // would otherwise be recorded as the answer to the next question (or sent to the explainer).
+        if (typeof message.question === "number" && batch?.index !== message.question) {
+          break;
+        }
+        if (message.text === "Ready to sign off.") {
+          interviewDue = false; // started by hand: the automatic start must not ask for a second round
+        }
         if (message.text === "Ready to sign off." && batch?.sha === SIGNOFF) {
           doneBatches.add(batch.key); // Restart interview: drop the round in progress, and do not ask it again
           batch = undefined;
@@ -1376,7 +1415,7 @@ async function onMessage(message: any): Promise<void> {
         }
         const feature = await requireFeature();
         await startExplainer(feature); // no-op when the right agent is already running
-        await answerOrSend(message.text);
+        await answerOrSend(message.text, message.question);
         break;
       }
       case "walk": {
@@ -1431,12 +1470,15 @@ async function onMessage(message: any): Promise<void> {
         await check();
         break;
       case "openQuizLine": {
-        // The signoff card's missed question: the file as it was at that commit, at the question's lines.
+        // A question's lines: the signoff card's missed questions name their commit; a quiz card's "Where to look"
+        // is the commit being approved, or B (everything approved) during the signoff interview.
         const where = parseWhere(String(message.where ?? ""));
-        if (where && message.commit) {
-          await vscode.window.showTextDocument(fileAt(message.commit, where.file), {
+        const at = message.commit ?? (batch && batch.sha !== SIGNOFF ? batch.sha : quizzing?.sha ?? status?.refs.b);
+        if (where && at) {
+          await vscode.window.showTextDocument(fileAt(at, where.file), {
             viewColumn: await filesColumn(),
             preview: true,
+            preserveFocus: true, // the chat keeps focus, so the round can be answered straight away
             selection: new vscode.Range(where.start - 1, 0, where.end - 1, 0),
           });
         }

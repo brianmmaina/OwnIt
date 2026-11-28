@@ -53,7 +53,7 @@
     return views[view];
   });
   // Load the real page script (and the chat's diagram libraries), then post the states once it says it is ready.
-  const load = (src) => new Promise((ok, fail) => { const s = document.createElement("script"); s.src = src; s.onload = ok;
+  const load = (src) => new Promise((ok, fail) => { const s = document.createElement("script"); s.src = `${src}?t=${Date.now()}`; /* never a cached copy of the page script */ s.onload = ok;
     s.onerror = () => fail(new Error(`could not load ${src}`)); document.body.appendChild(s); });
   window.harnessDone = window.statesLoaded.then(async (states) => {
     if (document.body.dataset.view === "chat") {

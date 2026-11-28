@@ -91,3 +91,10 @@ export function allowRule(tool: string | null, command: string | null): string |
   const prefix = words.slice(0, words[0].match(/^python3?$/) && words[1] === "-m" ? 3 : two ? 2 : 1).join(" ");
   return /[()]/.test(prefix) ? null : `Bash(${prefix}:*)`;
 }
+
+/** An answer as the quiz card and the box send it: True or False, a multiple-choice letter ("B" or "B) the option's
+ * text"), or "I don't know.", on the first line. Anything else sent during a round is held, not answered. */
+export function isQuizAnswer(text: string): boolean {
+  const first = text.split("\n")[0].trim();
+  return /^(true|false)$/i.test(first) || /^[A-F](\)|$)/.test(first) || /^I don't know\.?$/i.test(first);
+}
