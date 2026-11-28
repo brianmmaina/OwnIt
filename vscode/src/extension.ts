@@ -526,7 +526,8 @@ async function askAtTheCode(): Promise<void> {
     const withAnswers = questions.filter((q) => q.choice || q.answer === "true" || q.answer === "false" || (q.whenTrue && q.whenFalse));
     if (withAnswers.length === questions.length) {
       // A whole round in one message (even of one question): asked here, one question at a time.
-      const key = `${sha}:${last!.text.length}:${questions[0].statement}`;
+      // A True/False pair has no statement until one is picked: its True side tells rounds apart instead.
+      const key = `${sha}:${last!.text.length}:${questions[0].statement || questions[0].whenTrue || ""}`;
       if (batch?.key !== key && !roundDone(status!.feature, key)) {
         const resumed = savedBatch(status!.feature, key); // a reload in the middle of this round
         if (resumed) {
