@@ -1,16 +1,49 @@
 {
   "name": "ownit-vscode",
-  "displayName": "OwnIt",
-  "description": "Review agent-written code commit by commit, with explanations.",
+  "displayName": "OwnIt: Understand AI-Written Code",
+  "description": "Understand every AI change before it's yours. Claude Code builds in small commits; OwnIt explains each one, quizzes you on it, and adds it to your branch only when you approve.",
   "version": "0.1.1",
   "publisher": "ownit",
   "license": "MIT",
-  "icon": "media/icon.png",
+  "icon": "media/marketplace-icon.png",
+  "galleryBanner": {
+    "color": "#F3F1EA",
+    "theme": "light"
+  },
+  "preview": true,
+  "keywords": [
+    "ai",
+    "ai agent",
+    "coding agent",
+    "claude",
+    "claude code",
+    "code review",
+    "ai code review",
+    "commit review",
+    "code comprehension",
+    "code explanation",
+    "explain code",
+    "understand code",
+    "ai generated code",
+    "vibe coding",
+    "human in the loop",
+    "quiz",
+    "learning",
+    "students",
+    "git",
+    "pull request"
+  ],
+  "homepage": "https://brianmmaina.github.io/explain/",
+  "bugs": {
+    "url": "https://github.com/brianmmaina/explain/issues"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
   "categories": [
-    "Other"
+    "SCM Providers",
+    "Machine Learning",
+    "Education"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
