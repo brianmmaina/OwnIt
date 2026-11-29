@@ -8,6 +8,12 @@
 <h3 align="center">Understand every AI change before it's yours.</h3>
 
 <p align="center">
+  <a href="https://marketplace.visualstudio.com/items?itemName=ownit.ownit"><img src="https://vsmarketplacebadges.dev/version-short/ownit.ownit.svg" alt="VS Code Marketplace version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://marketplace.visualstudio.com/items?itemName=ownit.ownit">VS Code Marketplace</a> ·
   <a href="https://brianmmaina.github.io/explain/">Website</a> ·
   <a href="https://brianmmaina.github.io/explain/docs.html">Docs</a> ·
   <a href="#quick-start">Quick start</a>
@@ -55,15 +61,48 @@ you catch up.
   </tr>
 </table>
 
-## For developers
+## Features
 
-Review agent-written code one commit at a time, inside VS Code. A coding agent implements a plan in small
-commits; an explaining agent walks you through each one and runs a short pre-flight check before you approve it; the coder can never
-get more than N unreviewed commits ahead. Alpha. The flow is [docs/FLOW.md](docs/FLOW.md); the core/extension
-interface is [docs/CONTRACT.md](docs/CONTRACT.md); the user guide is [vscode/README.md](vscode/README.md).
+- **Review commit by commit.** The diff, a short summary, its impact and the test result, in one panel.
+- **Explanations at your level.** Student, domain scientist, software engineer, or your own setting.
+- **Pre-flight checks.** Questions about what the code does, so approving means you understood it.
+- **Explain This.** Highlight any code, right-click, and get an answer on those lines. Reply to ask more.
+- **A limit on the agent.** You choose how many unreviewed commits it may write before it waits.
+- **Sign-off.** A short interview and a signed record
+  ([git-signoff](https://github.com/jerrylin96/git-signoff) compatible) go with your pull request.
 
 ## Quick start
 
+OwnIt is in alpha and works with Claude Code today.
+
+1. Install [OwnIt from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ownit.ownit), or
+   run:
+
+   ```bash
+   code --install-extension ownit.ownit
+   ```
+
+2. Open the folder of a git repository and click the OwnIt icon in the activity bar. Use a fresh clone or a throwaway
+   branch the first time. OwnIt checks what it needs and offers a button for each missing piece.
+3. Click **New feature**, describe it in the chat, answer the questions and **Approve plan**.
+4. Open each commit, read every file to the end, then **Approve**, **Patch** or **Reject** it.
+5. When every commit is approved, do the sign-off interview, then **Attest and open PR**.
+
+The full guide is [vscode/README.md](vscode/README.md), and the [docs](https://brianmmaina.github.io/explain/docs.html)
+cover every setting.
+
+## Install
+
+**You need:** VS Code, git, Python 3.10+, and Claude Code signed in (`claude` on a Pro/Max plan or an API key). The
+planner, the coder and the explainer run on your own Claude account and count toward its limits.
+
+### From the Marketplace
+
+Search for **OwnIt** in the Extensions view, or run `code --install-extension ownit.ownit`. VS Code handles updates.
+
+### From source
+
+Read every line before it runs, or install into VS Code Insiders or Cursor. This also needs Node.js 16+, for the build.
 OwnIt was called Explain, which is why the repository is still `explain.git`.
 
 ```bash
@@ -72,49 +111,39 @@ cd explain
 node installer/install.js            # add --insiders or --cursor for those editors
 ```
 
-Then reload VS Code, open the folder of a git repository and click the OwnIt icon in the activity bar. The first
-time, OwnIt checks what it needs and offers a button for each missing piece. Then click **New feature**. The full
-steps are in [Install](#install) below.
+Then reload the editor. The installer checks for what OwnIt needs, builds the extension from this folder (dependency
+versions pinned by `package-lock.json`), writes `vscode/ownit-<version>.vsix` and installs it.
+[installer/README.md](installer/README.md) has the details.
 
-## Install
+### Update and uninstall
 
-OwnIt installs from its source, so you (or your coding agent) can read every line before it runs.
+| Task | Marketplace | From source |
+| --- | --- | --- |
+| Update | VS Code updates it | `git pull`, then `node installer/install.js` |
+| Reinstall the last build without rebuilding | not needed | `node installer/install.js --no-build` |
+| Uninstall | `code --uninstall-extension ownit.ownit` | `code --uninstall-extension ownit.ownit` |
 
-**You need:** git, Node.js 16+ (for the build), Python 3.10+, VS Code (or VS Code Insiders, or Cursor), and
-Claude Code signed in (`claude` on a Pro/Max plan or an API key).
+If you installed a build from before the rename, uninstall it first:
+`code --uninstall-extension ownit.ownit-vscode`.
 
-```bash
-git clone https://github.com/brianmmaina/explain.git
-cd explain
-node installer/install.js            # add --insiders or --cursor for those editors
-```
+## Privacy and permissions
 
-`installer/install.js` (plain Node, no dependencies) does four things, in order:
+- OwnIt has no server. Your code, the plan and your chat messages go to Anthropic through Claude Code, under your own
+  account, as with any Claude Code session.
+- **The coder runs Claude Code with `--permission-mode bypassPermissions`**, so it edits files and runs commands without
+  asking you each time. It starts in a work folder under `.git/ownit/`, and an OwnIt hook denies it the approval
+  commands that belong to you. This is not a sandbox: use OwnIt only on repositories you trust.
+- Setting up a repository writes `.ownit/config.json`, Claude Code hooks and allow rules in `.claude/settings.json`,
+  and OwnIt's skills in `.claude/skills/`, and commits those files, because the coder's worktree only gets committed
+  files. Records live under `.git/ownit/`. OwnIt itself pushes only when you attest.
 
-1. **Checks** for Python 3.10+, git and Claude Code, and warns about any that is missing (the extension's first-run
-   screen helps install them later).
-2. **Finds the editor's command line** (`code`, `code-insiders` or `cursor`): on PATH, or where its installer puts
-   it. If it cannot, it tells you how to add it.
-3. **Builds the extension from this folder:** `npm ci` in `vscode/` (dependency versions pinned by
-   `package-lock.json`), then `npm run package`, which type-checks and bundles the extension, copies the Python core
-   and the skills into it, and writes `vscode/ownit-vscode-<version>.vsix`.
-4. **Installs that VSIX** with `<editor> --install-extension ... --force`.
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
-Then reload the editor and click the OwnIt icon. Nothing is published: the VSIX is built on your machine from
-the code in front of you.
+## Contributing
 
-| Task | Command |
-| --- | --- |
-| Update | `git pull`, then `node installer/install.js` |
-| Reinstall the last build without rebuilding | `node installer/install.js --no-build` |
-| Uninstall | `code --uninstall-extension ownit.ownit-vscode` |
-
-**First use in a project.** Open the project in VS Code and click the OwnIt icon. OwnIt checks what it needs,
-then offers to set up the repository: it writes `.ownit/config.json`, Claude Code hooks and allow rules in
-`.claude/settings.json`, and the three skills in `.claude/skills/`, and commits those files (the coder's worktree
-only gets committed files). Its records live under `.git/ownit/`; it pushes only when you attest.
-
-**Develop on the core or the extension:**
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, the rules the code follows and
+how to send a change. The design is in [docs/FLOW.md](docs/FLOW.md), and the interface between the core and the
+extension is in [docs/CONTRACT.md](docs/CONTRACT.md).
 
 ```bash
 python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
@@ -123,4 +152,7 @@ ruff check . && pytest
 cd vscode && npm install && npm test             # F5 in VS Code runs the extension from source
 ```
 
-Built on [git-signoff](https://github.com/jerrylin96/git-signoff) by Jerry Lin (MIT).
+## License
+
+[MIT](LICENSE). Built on [git-signoff](https://github.com/jerrylin96/git-signoff) by Jerry Lin (MIT). Third-party
+notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

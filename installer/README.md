@@ -11,7 +11,7 @@ node installer/install.js --no-build   # install the VSIX the last build left, w
 
 Run it from the root of the repository. It warns if Python 3.10+, git or Claude Code is missing (the extension's
 first-run screen helps set them up), runs `npm ci` and `npm run package` in `vscode/`, then installs
-`vscode/ownit-vscode-<version>.vsix` with the editor's `--install-extension` command.
+`vscode/ownit-<version>.vsix` with the editor's `--install-extension` command.
 
-OwnIt installs from source on purpose: what gets installed is exactly the code in this folder, which you or your
-agent can read first.
+OwnIt is also on the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ownit.ownit). Use this
+installer to read the code first: what gets installed is exactly the code in this folder.

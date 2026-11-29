@@ -1,5 +1,5 @@
 {
-  "name": "ownit-vscode",
+  "name": "ownit",
   "displayName": "OwnIt: Understand AI-Written Code",
   "description": "Understand every AI change before it's yours. Claude Code builds in small commits; OwnIt explains each one, quizzes you on it, and adds it to your branch only when you approve.",
   "version": "0.1.1",

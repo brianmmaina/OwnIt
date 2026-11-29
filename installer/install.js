@@ -95,7 +95,7 @@ function npm(args) {
 /** Builds the VSIX from this clone: the dependencies pinned by package-lock.json, then the extension and its bundled core. */
 function build() {
   if (!output(WIN ? "npm.cmd" : "npm", ["--version"])) {
-    console.error("ownit-vscode: building needs npm (it comes with Node.js).");
+    console.error("ownit: building needs npm (it comes with Node.js).");
     return false;
   }
   console.log("Building OwnIt from the source in this folder…");
@@ -116,7 +116,7 @@ function main(argv) {
   const name = argv.includes("--cursor") ? "cursor" : argv.includes("--insiders") ? "code-insiders" : "code";
   const editor = EDITORS[name];
   if (!fs.existsSync(path.join(VSCODE_DIR, "package.json"))) {
-    console.error("ownit-vscode: run this from a clone of the OwnIt repository (vscode/ is missing).");
+    console.error("ownit: run this from a clone of the OwnIt repository (vscode/ is missing).");
     return 1;
   }
   const gaps = missing();
@@ -132,7 +132,7 @@ function main(argv) {
   if (!argv.includes("--no-build") && !build()) return 1;
   const VSIX = vsixPath();
   if (!fs.existsSync(VSIX)) {
-    console.error(`ownit-vscode: no built extension at ${VSIX}. Run this again without --no-build.`);
+    console.error(`ownit: no built extension at ${VSIX}. Run this again without --no-build.`);
     return 1;
   }
   console.log(`\nInstalling OwnIt into ${editor.label} (${cli})…`);
