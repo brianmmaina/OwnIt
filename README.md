@@ -1,4 +1,61 @@
-# OwnIt
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/lockup-dark.png">
+    <img src="docs/media/lockup-light.png" alt="OwnIt" width="360">
+  </picture>
+</p>
+
+<h3 align="center">Understand every AI change before it's yours.</h3>
+
+<p align="center">
+  <a href="https://brianmmaina.github.io/explain/">Website</a> ·
+  <a href="https://brianmmaina.github.io/explain/docs.html">Docs</a> ·
+  <a href="#quick-start">Quick start</a>
+</p>
+
+OwnIt runs an AI coding agent for you, so you still build at agent speed. After each change, OwnIt explains what it
+does in plain words and asks you a few quick questions. A change becomes part of your project only once you
+understand it. The agent can't race ahead of you: if too many changes are waiting for your review, it pauses until
+you catch up.
+
+## See it in a minute
+
+<!--
+  Teaser video goes here. GitHub only plays videos uploaded through its own editor:
+  edit this file on github.com, drag the .mp4 into the editor, and GitHub inserts a
+  https://github.com/user-attachments/assets/... link on its own line. Replace this
+  comment and the screenshot below with that line.
+-->
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/window-dark.webp">
+  <img src="docs/media/window-light.webp" alt="OwnIt in VS Code: the list of changes and the review panel on the left, a pre-flight question on the highlighted code">
+</picture>
+
+## How it works
+
+1. **Plan.** Before any code, OwnIt asks you in the chat what you want to build and how it should work, lists what
+   could break, and drafts a step-by-step plan you approve.
+2. **Build.** Your coding agent works through the plan one small change at a time, on its own branch. Claude Code
+   today.
+3. **Understand.** For each change, OwnIt explains what it does, then runs a pre-flight check: a few true-or-false
+   questions next to the code they're about. Get 80% right to pass; anything you miss is explained again.
+4. **Own.** Only changes you've validated reach your branch. If you fall behind, the agent waits.
+
+<table>
+  <tr>
+    <th>Plan</th>
+    <th>Understand</th>
+    <th>Own</th>
+  </tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/grill-dark.webp"><img src="docs/media/grill-light.webp" alt="The planning chat asks how the code works today and what could break, then saves a plan"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/understand-dark.webp"><img src="docs/media/understand-light.webp" alt="The chat explains what changed, then runs the pre-flight check"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/own-dark.webp"><img src="docs/media/own-light.webp" alt="Every step approved and on your branch"></picture></td>
+  </tr>
+</table>
+
+## For developers
 
 Review agent-written code one commit at a time, inside VS Code. A coding agent implements a plan in small
 commits; an explaining agent walks you through each one and runs a short pre-flight check before you approve it; the coder can never
