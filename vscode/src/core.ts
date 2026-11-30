@@ -78,8 +78,8 @@ export function you(): You {
 export function aboutEngineer(prefs: You = you()): string {
   const detail = {
     brief: "Keep explanations and walkthroughs short: the key change, the one place to look, the main risk.",
-    standard: "OwnIt at a normal depth.",
-    detailed: "OwnIt in detail: spell out the reasoning, define terms, and show the before and after.",
+    standard: "Explain at a normal depth.",
+    detailed: "Explain in detail: spell out the reasoning, define terms, and show the before and after.",
   }[prefs.detail] ?? "";
   const familiarity = {
     new: "They are new to this codebase: say where things live and how the parts connect before the details.",

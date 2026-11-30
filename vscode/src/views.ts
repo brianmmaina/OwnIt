@@ -155,7 +155,9 @@ function attach(
   const csp = [
     "default-src 'none'",
     `style-src ${webview.cspSource} 'unsafe-inline'`,
-    `img-src ${webview.cspSource} https: data:`,
+    // No https: here. The chat draws markdown an agent wrote, and an image address is enough to send whatever
+    // the agent put in it (a file it read) to any server, without a click.
+    `img-src ${webview.cspSource} data:`,
     `script-src 'nonce-${nonce}'`,
   ].join("; ");
   const theme = webview.asWebviewUri(vscode.Uri.joinPath(media, "theme.css"));

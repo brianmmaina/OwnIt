@@ -121,3 +121,27 @@ def test_config_profile_features_and_plan(reviewed):
 def test_quiz_misses(reviewed):
     misses = run("quiz-misses", "--feature", "tags")
     assert_has(misses, "QuizMisses")
+
+
+VSCODE = Path(__file__).resolve().parents[1] / "vscode"
+
+
+def test_every_class_the_page_listens_on_is_one_it_draws():
+    """A link whose class no template writes is a dead link (a rename once left "Try again" without its listener)."""
+    js = (VSCODE / "media" / "views.js").read_text(encoding="utf-8")
+    queried = set(re.findall(r'querySelector(?:All)?\(\s*["\']\.([A-Za-z][\w-]*)', js))
+    assert len(queried) > 50
+    drawn = [c for c in queried if re.search(
+        r'(class(Name)?\s*=\s*["\'`][^"\'`>]*\b' + re.escape(c) + r'\b)|classList\.\w+\(["\']' + re.escape(c), js)]
+    assert sorted(queried - set(drawn)) == []
+
+
+def test_the_webviews_load_no_remote_images():
+    """The chat draws markdown an agent wrote: an https image address would send its contents anywhere, unasked."""
+    csp = re.search(r"`img-src ([^`]*)`", (VSCODE / "src" / "views.ts").read_text(encoding="utf-8"))
+    assert csp and "http" not in csp[1]
+
+
+def test_the_explainers_prompt_still_says_explain():
+    text = (VSCODE / "src" / "core.ts").read_text(encoding="utf-8")
+    assert "Explain at a normal depth." in text and "OwnIt at a normal depth" not in text

@@ -648,7 +648,7 @@
     app.querySelector(".timeline-link")?.addEventListener("click", (e) => { e.preventDefault(); showTimeline = true; drawReview(state); });
     app.querySelector(".try")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "tryCode", sha: show.commit }); });
     app.querySelector(".show-chat")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "jumpTo", sha: show.commit }); });
-    app.querySelector(".ownit-again")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: "explainAgain" }); });
+    app.querySelector(".explain-again")?.addEventListener("click", (e) => { e.preventDefault(); post({ type: "command", name: "explainAgain" }); });
     app.querySelector(".open-all")?.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); post({ type: "openAll" }); });
     const box = app.querySelector(".note-box");
     const area = box?.querySelector("textarea");
