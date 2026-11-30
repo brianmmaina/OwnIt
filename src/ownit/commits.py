@@ -53,7 +53,10 @@ def read(repo: GitRepo, feature: str, sha: str) -> dict:
     except FileNotFoundError:
         return {"explanation": None, "verdict": None}
     _, _, rest = text.partition("\n## Explanation\n")
-    explanation, _, verdict_part = rest.partition("\n## Verdict\n")
+    # The last one: the explanation is the explainer's markdown and may have a "## Verdict" heading of its own.
+    explanation, found, verdict_part = rest.rpartition("\n## Verdict\n")
+    if not found:
+        explanation, verdict_part = rest, ""
     explanation = explanation.strip()
     match = _VERDICT.match(verdict_part.strip())
     return {

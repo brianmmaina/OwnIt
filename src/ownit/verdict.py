@@ -14,7 +14,10 @@ B holds approved commits only, so approving is what moves B.
 - reject: adds a reject entry with its reason type and resets A to the commit's
   parent. Everything after it was unreviewed (reviews are in order), so nothing
   reviewed is lost. The dropped commits are kept for reference: a ref keeps each
-  reachable, and rejected/index.json maps the entry to them.
+  reachable, and rejected/index.json maps the entry to them. What the coder had
+  not committed yet (it may already be on the next step) is kept the same way,
+  as one commit, and the worktree is left clean: the redo starts from the
+  rejected commit's parent and nothing else.
 
 After any verdict B walks forward over each commit that is approved, or patched
 with its entry resolved, and stops at the first that is neither.
@@ -23,7 +26,7 @@ with its entry resolved, and stops at the first that is neither.
 import json
 import os
 
-from ownit import commits, lock, quiz, scoping, state
+from ownit import commits, lock, quiz, scoping, state, testing
 from ownit.errors import EXIT_STALE, EXIT_USAGE, OwnItError
 from ownit.gitops import GitRepo
 
@@ -115,8 +118,30 @@ def record(repo: GitRepo, feature: str, sha: str, action: str, by: str, note: st
         a = state.refs(repo, feature)["a"]
         dropped = repo.out("rev-list", "--reverse", f"{sha}~1..{a}").split()
         _keep_rejected(repo, feature, shared, entry, dropped)
-        state.worktree(repo, feature).git("reset", "-q", "--hard", f"{sha}~1")
-    return {"commit": sha, "action": action, "entry": entry, "b": _advance(repo, feature, shared)}
+        work = state.worktree(repo, feature)
+        wip = _keep_uncommitted(repo, feature, work, entry)
+        work.git("reset", "-q", "--hard", f"{sha}~1")
+        # reset keeps untracked files, and `ownit commit` adds everything: without this the next step's new files
+        # would land in the redo. No -x: ignored files (settings.local.json, node_modules) stay.
+        work.git("clean", "-q", "-fd")
+    result = {"commit": sha, "action": action, "entry": entry, "b": _advance(repo, feature, shared)}
+    if action == "reject":
+        result["wip"] = wip
+    return result
+
+
+def _keep_uncommitted(repo: GitRepo, feature: str, work: GitRepo, entry: str) -> str | None:
+    """The coder's uncommitted work in A's worktree as a commit on top of A, kept by a ref next to the dropped
+    commits; None when the worktree is clean. Made before the reject resets and cleans the worktree, so the
+    engineer's reject never destroys work: `git show <sha>` (or cherry-pick) brings it back."""
+    state.exclude_local_files(work)  # the coder's settings.local.json and build output are not its work
+    head = work.out("rev-parse", "HEAD")
+    tree = testing.worktree_tree(work)
+    if tree == work.out("rev-parse", "HEAD^{tree}"):
+        return None
+    wip = work.out("commit-tree", tree, "-p", head, "-m", f"Uncommitted work in the coder's worktree when {entry} was rejected")
+    repo.git("update-ref", state.rejected_ref(feature, wip), wip)
+    return wip
 
 
 def _keep_rejected(repo: GitRepo, feature: str, shared: str, entry: str, dropped: list[str]) -> None:

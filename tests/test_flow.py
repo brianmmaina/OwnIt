@@ -309,6 +309,42 @@ def test_the_review_reuses_the_coders_test_run_on_the_same_tree(repo):
     assert not run("test", sha2, "--feature", "tags").get("reused")
 
 
+def test_a_narrowed_coder_run_is_not_the_commits_test_result(repo):
+    """The coder picks which tests `--here` runs; a commit whose suite fails must not show the subset's pass."""
+    (repo / ".ownit" / "config.json").write_text(json.dumps(
+        {"integration_branch": "main", "max_unverified": 2, "require_quiz": False}))
+    shutil.copytree(FIXTURES / "steps" / "0", work(repo), dirs_exist_ok=True)
+    (work(repo) / "tests" / "test_broken.py").write_text("def test_broken():\n    assert False\n", encoding="utf-8")
+    here = run("test", "--here", "tests/test_model.py", "--feature", "tags")
+    assert here["passed"] and here["scope"] == ["tests/test_model.py"], here["tail"]
+    sha = run("commit", "0", "-m", "step 0 with a failing test", "--feature", "tags")["commit"]
+    review = run("test", sha, "--feature", "tags")
+    assert not review.get("reused") and review["ran"] and not review["passed"], review["tail"]
+    assert run("status", "--feature", "tags")["pending"][0]["tests_run"] is False
+
+
+def test_a_reject_keeps_the_coders_uncommitted_work_and_cleans_the_worktree(repo):
+    """The coder may be on the next step when the engineer rejects: its new files must not land in the redo."""
+    c0 = code_step(repo, 0)["commit"]
+    (work(repo) / "notes" / "model.py").write_text("# step 1, half done\n", encoding="utf-8")
+    (work(repo) / "notes" / "step1_new.py").write_text("x = 1\n", encoding="utf-8")
+    local = work(repo) / ".claude" / "settings.local.json"
+    local.parent.mkdir(exist_ok=True)
+    local.write_text("{}\n", encoding="utf-8")
+    result = run("verdict", c0, "reject", "--reason", "approach", "--note", "another way", "--feature", "tags")
+    assert git(work(repo), "status", "--porcelain").stdout == ""  # nothing of step 1 is left for the redo
+    assert not (work(repo) / "notes" / "step1_new.py").exists()
+    assert local.exists()  # ignored files stay: the coder's permissions are not its work
+    kept = git(repo, "show", "--name-only", "--format=%P", result["wip"]).stdout.split()
+    assert kept[0] == c0 and set(kept[1:]) == {"notes/model.py", "notes/step1_new.py"}
+    assert git(repo, "for-each-ref", "--format=%(objectname)", "refs/ownit/rejected/tags/").stdout.split().count(result["wip"]) == 1
+    redo = code_step(repo, 0, resolves=result["entry"])["commit"]
+    assert "step1_new.py" not in git(repo, "show", "--name-only", "--format=", redo).stdout
+    # A clean worktree has nothing to keep.
+    again = run("verdict", redo, "reject", "--reason", "bug", "--note", "still wrong", "--feature", "tags")
+    assert again["wip"] is None
+
+
 def test_the_review_runs_only_the_tests_for_the_touched_files(repo):
     """`ownit test <sha> --touched`: the test file of each changed module runs; a commit with none skips."""
     sha = code_step(repo, 0)["commit"]  # notes/model.py and tests/test_model.py

@@ -101,6 +101,20 @@ def test_answers_build_rounds_and_scores(repo):  # noqa: F811
     assert run("status", "--feature", "tags")["pending"][0]["quiz"] == "pass"
 
 
+def test_a_pass_the_recorded_answers_contradict_is_refused(repo):  # noqa: F811
+    c0 = code_step(repo, 0)["commit"]
+    for n, ok in enumerate([True, False, False, False, False], 1):
+        _answer(c0, n, ok)
+    refused = run("quiz", c0, "--result", "pass", "--summary", "They got it.", "--feature", "tags")
+    assert refused["code"] == 2 and "1/5" in refused["error"]
+    assert run("show", c0, "--feature", "tags")["quiz"] is None  # nothing recorded: no approval follows
+    # The retest decides once it is answered; a failed one still cannot be called a pass.
+    _answer(c0, 6, True, round_no=2, kind="retest-commit")
+    _answer(c0, 7, False, round_no=2, kind="retest-commit")
+    assert run("quiz", c0, "--result", "pass", "--summary", "x", "--feature", "tags")["code"] == 2
+    assert run("quiz", c0, "--result", "fail", "--summary", "Two failed rounds.", "--feature", "tags")["result"] == "fail"
+
+
 @pytest.mark.parametrize("right, asked, ok", [(4, 5, True), (3, 5, False), (3, 3, True), (2, 3, False),
                                               (3, 4, False), (4, 4, True), (8, 10, True), (0, 0, False)])
 def test_eighty_percent_or_more_passes(right, asked, ok):

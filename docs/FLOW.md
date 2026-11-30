@@ -149,7 +149,8 @@ A and B are two pointers on one line of commits. B is the approved part; B..A is
 
 - **Does:** removes commit #k and everything after it, and has the coder redo them.
 - **Steps:** write the rejection and reason to `scoping.md`; reset A to #k's parent (commits before #k that are
-  reviewed but not yet on B, say approved behind a patch, are kept); the coder sees it before its next tool call
+  reviewed but not yet on B, say approved behind a patch, are kept); what the coder had not committed yet is kept
+  as one commit next to the dropped ones and its worktree is left clean, so the redo holds nothing else; the coder sees it before its next tool call
   and redoes step #k with `--resolves`.
 - **Why it is safe:** reviews are in order, so everything after #k is unreviewed. No approved work is lost and no
   revert is needed. The most a reject can throw away is N commits.

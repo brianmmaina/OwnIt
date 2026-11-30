@@ -136,12 +136,55 @@ def test_explain_test_runs_at_the_commit_in_a_scratch_copy(repo):  # noqa: F811
     cfg.write_text(json.dumps({**json.loads(cfg.read_text()), "test_command": broken}))
     failed = run("test", c0, "--feature", "tags")
     assert failed["ran"] is True and failed["passed"] is False and failed["exit_code"] == 3 and "broken" in failed["tail"]
-    assert "explain-test-" not in git(repo, "worktree", "list").stdout  # the scratch copy is gone
+    assert "ownit-test-" not in git(repo, "worktree", "list").stdout  # the scratch copy is gone
     missing = f"{py} \"raise SystemExit('No module named pytest')\""
     cfg.write_text(json.dumps({**json.loads(cfg.read_text()), "test_command": missing}))
     unrun = run("test", c0, "--feature", "tags")
     assert unrun["ran"] is False and unrun["passed"] is False  # could not run: not a failure of the commit
     assert run("status", "--feature", "tags")["pending"][0]["tests_run"] is None
+
+
+def test_a_failure_that_mentions_a_missing_module_is_a_failure():
+    """Only a missing runner means "could not run": a commit that breaks an import must read as failed."""
+    import time
+
+    from ownit import testing
+
+    broken = "FAIL src/app.test.js\n  Cannot find module './tags' from 'src/app.js'\nTests: 1 failed, 1 total"
+    record = testing._record("npm test", 1, broken, time.monotonic())
+    assert record["ran"] is True and record["passed"] is False
+    shell = "tests/run.sh: line 3: frobnicate: command not found\n" + "FAILED tests/test_x.py::test_y\n" * 3
+    assert testing._record("pytest -q", 1, shell, time.monotonic())["ran"] is True
+    # The runner itself is missing: sh's exit code, cmd.exe's one line, python -m pytest without pytest.
+    assert testing._record("jest", 127, "sh: 1: jest: not found", time.monotonic())["ran"] is False
+    cmd = "'jest' is not recognized as an internal or external command,\noperable program or batch file."
+    assert testing._record("jest", 1, cmd, time.monotonic())["ran"] is False
+    assert testing._record("python -m pytest", 1, "No module named pytest", time.monotonic())["ran"] is False
+    assert testing._record("python -m pytest", 5, "no tests ran in 0.01s", time.monotonic())["ran"] is False
+
+
+def test_tests_import_the_code_under_test_not_an_editable_install(tmp_path, monkeypatch):
+    """The tests run with the main checkout's virtualenv, where `pip install -e .` points at the main checkout:
+    PYTHONPATH puts the tested folder (and its src/) ahead of that."""
+    from ownit import testing
+
+    (tmp_path / "src").mkdir()
+    monkeypatch.setenv("PYTHONPATH", "elsewhere")
+    env = testing._env(str(tmp_path))
+    assert env["PYTHONPATH"].split(os.pathsep) == [str(tmp_path), str(tmp_path / "src"), "elsewhere"]
+    assert env["CI"] == "1"
+    monkeypatch.delenv("PYTHONPATH")
+    (tmp_path / "src").rmdir()
+    assert testing._env(str(tmp_path))["PYTHONPATH"] == str(tmp_path)
+
+
+def test_an_explanation_may_have_its_own_verdict_heading(repo):  # noqa: F811
+    c0 = code_step(repo, 0)["commit"]
+    text = "What it does.\n\n## Verdict\n\nLooks fine.\n\n## Notes\n\n- notes/model.py:7: the rule"
+    run("explanation", c0, "--feature", "tags", stdin=text)
+    run("verdict", c0, "approve", "--feature", "tags")
+    shown = run("show", c0, "--feature", "tags")
+    assert shown["explanation"] == text and shown["verdict"]["action"] == "approve" and len(shown["notes"]) == 1
 
 
 def test_test_command_is_guessed_from_the_commit(tmp_path, monkeypatch):

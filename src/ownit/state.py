@@ -92,7 +92,7 @@ def feature_from(repo: GitRepo, feature: str | None) -> str:
     for prefix in ("ownit/", "ownit-work/"):
         if branch.startswith(prefix):
             return check_feature(branch[len(prefix):])
-    raise OwnItError(EXIT_USAGE, f"on branch {branch!r}, which is not an explain branch; pass --feature")
+    raise OwnItError(EXIT_USAGE, f"on branch {branch!r}, which is not an OwnIt branch; pass --feature")
 
 
 def target(repo: GitRepo, feature: str) -> tuple[str, str]:

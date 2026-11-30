@@ -86,7 +86,7 @@ def locked(directory: str):
             if time.monotonic() >= deadline:
                 raise OwnItError(
                     EXIT_STALE,
-                    f"locked by another explain process ({lock}); retry in a moment",
+                    f"locked by another ownit process ({lock}); retry in a moment",
                 ) from None
             time.sleep(_POLL)
     try:

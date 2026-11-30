@@ -10,7 +10,7 @@ checkout is touched.
 The command is `test_command` if set, else guessed from the commit: `npm test`
 (or pnpm / yarn) when package.json has a test script, `go test ./...`, `cargo
 test`, or pytest with the project's own .venv Python (else the one running
-explain). The scratch copy gets a link to the checkout's node_modules, so the
+ownit). The scratch copy gets a link to the checkout's node_modules, so the
 project's installed packages are there.
 
 The result is kept as tests/<sha>.json in the shared dir. `ran` is false when the
@@ -25,7 +25,8 @@ worktree (with `paths` appended for pytest, so a step can run only its own tests
 tests/tree-<tree>.json, keyed by the tree `ownit commit` will record. When the explain agent then runs
 `ownit test <sha>` and that commit's tree already passed there, the result is reused (`reused: true`) instead
 of running the suite a second time. A different tree, a failure or a run that could not start is never reused.
-`scope` lists the paths a narrowed run tested; it is absent for the whole suite.
+`scope` lists the paths a narrowed run tested; it is absent for the whole suite. Only a whole-suite run is reused
+for `ownit test <sha>`: after a narrowed one the suite runs again at the commit.
 
 `ownit test <sha> --touched` is the review's run: the explain agent only reads the commit (a brief check), and
 the panel runs this while the engineer reviews it. Only the test files for the files the commit touched run (see
@@ -49,9 +50,12 @@ TESTS_DIR = "tests"
 TAIL_LINES = 40
 PYTEST_MARKERS = ("pytest.ini", "conftest.py", "tests", "test")
 NO_COMMAND = "no test command found: set one in OwnIt Settings (Test command)"
-# Output that means the tests never started: a missing tool, package or test file.
-COULD_NOT_RUN = re.compile(r"No module named '?pytest|command not found|is not recognized as an internal|"
-                           r"Cannot find module|no tests ran", re.IGNORECASE)
+# Output that means the tests never started: the runner itself is missing, or it found no test to run. Only what
+# cannot also be a failure of the commit: "Cannot find module" or "command not found" somewhere in the output is
+# what a commit that breaks an import prints too, and that must read as failed, not as "could not run". A missing
+# command is exit code 127 (sh) or cmd.exe's one-line message.
+COULD_NOT_RUN = re.compile(r"No module named '?pytest|no tests ran", re.IGNORECASE)
+NO_SUCH_COMMAND = re.compile(r"is not recognized as an internal or external command", re.IGNORECASE)
 
 
 def _path(repo: GitRepo, feature: str, sha: str) -> str:
@@ -64,7 +68,7 @@ def _checkout(repo: GitRepo) -> str:
 
 
 def _python(repo: GitRepo) -> str:
-    """The project's own virtualenv Python if it has one, else the Python running explain."""
+    """The project's own virtualenv Python if it has one, else the Python running ownit."""
     for venv in (".venv", "venv"):
         exe = os.path.join(_checkout(repo), venv, *(("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")))
         if os.path.exists(exe):
@@ -109,6 +113,16 @@ def command_for(repo: GitRepo, sha: str, config: dict) -> str | None:
     return None
 
 
+def _env(folder: str) -> dict:
+    """The environment tests run in. CI=1: no watch mode. PYTHONPATH starts with `folder` (and its src/): the tests
+    run with the main checkout's virtualenv, and a package installed there in editable mode (`pip install -e .`)
+    points at the main checkout's files. Without this, `import pkg` in the scratch copy would load that code, not
+    the commit under test."""
+    roots = [folder] + ([os.path.join(folder, "src")] if os.path.isdir(os.path.join(folder, "src")) else [])
+    inherited = [os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else []
+    return {**os.environ, "CI": "1", "PYTHONPATH": os.pathsep.join(roots + inherited)}
+
+
 def _tree_path(repo: GitRepo, feature: str, tree: str) -> str:
     return os.path.join(state.shared_dir(repo, feature), TESTS_DIR, f"tree-{tree}.json")
 
@@ -120,7 +134,9 @@ def _save(repo: GitRepo, feature: str, path: str, record: dict) -> None:
 
 
 def _record(command: str | None, exit_code: int | None, output: str, start: float) -> dict:
-    ran = exit_code is not None and exit_code != 127 and not COULD_NOT_RUN.search(output)
+    lines = [line for line in output.splitlines() if line.strip()]
+    missing = exit_code == 127 or (len(lines) <= 3 and NO_SUCH_COMMAND.search(output))  # nothing else was printed
+    ran = exit_code is not None and not missing and not COULD_NOT_RUN.search(output)
     tail = "\n".join(output.rstrip().splitlines()[-TAIL_LINES:])
     return {"ran": ran, "passed": ran and exit_code == 0, "exit_code": exit_code, "command": command, "tail": tail,
             "seconds": round(time.monotonic() - start, 1), "t": utc_now()}
@@ -130,7 +146,10 @@ def run(repo: GitRepo, feature: str, sha: str, config: dict) -> dict:
     sha = commits.full_sha(repo, sha)
     command = command_for(repo, sha, config)
     earlier = lock.read_json(_tree_path(repo, feature, repo.out("rev-parse", f"{sha}^{{tree}}")))
-    if earlier and earlier.get("ran") and earlier.get("passed") and earlier.get("base_command") == command:
+    # Only a run of the whole suite: a narrowed one (`scope`) says nothing about the tests it left out, and the
+    # coder chose which those were. run_touched reuses a narrowed run when it covered the files it needs.
+    if (earlier and earlier.get("ran") and earlier.get("passed") and earlier.get("base_command") == command
+            and "scope" not in earlier):
         record = {**earlier, "reused": True, "t": utc_now()}  # the coder ran these tests on this exact tree
     else:
         timeout = int(config.get("test_timeout") or 300)
@@ -206,7 +225,7 @@ def run_touched(repo: GitRepo, feature: str, sha: str, config: dict) -> dict:
 def worktree_tree(work: GitRepo) -> str:
     """The tree `ownit commit` would record for A's worktree right now (`add -A` into a scratch index)."""
     index = os.path.abspath(os.path.join(work.path, work.out("rev-parse", "--git-path", "index")))
-    fd, scratch = tempfile.mkstemp(prefix="explain-index-")
+    fd, scratch = tempfile.mkstemp(prefix="ownit-index-")
     os.close(fd)
     try:
         if os.path.exists(index):
@@ -240,7 +259,7 @@ def run_here(repo: GitRepo, feature: str, config: dict, paths: list[str]) -> dic
     if command:
         try:
             proc = subprocess.run(command, shell=True, cwd=work.path, capture_output=True, text=True,
-                                  timeout=timeout, encoding="utf-8", errors="replace", env={**os.environ, "CI": "1"})
+                                  timeout=timeout, encoding="utf-8", errors="replace", env=_env(work.path))
             exit_code, output = proc.returncode, (proc.stdout or "") + (proc.stderr or "")
         except subprocess.TimeoutExpired as exc:
             output = (exc.stdout if isinstance(exc.stdout, str) else "") + f"\nstopped after {timeout} s (test_timeout)"
@@ -256,7 +275,7 @@ def run_here(repo: GitRepo, feature: str, config: dict, paths: list[str]) -> dic
 def _run_in_scratch(repo: GitRepo, sha: str, command: str, timeout: int) -> tuple[int | None, str]:
     """Check the commit out in a temporary worktree (with the checkout's node_modules linked in), run the command
     there, and remove the worktree again. Exit code None: it timed out."""
-    scratch = tempfile.mkdtemp(prefix="explain-test-")
+    scratch = tempfile.mkdtemp(prefix="ownit-test-")
     modules = os.path.join(scratch, "node_modules")
     try:
         repo.git("worktree", "add", "-q", "--detach", scratch, sha)
@@ -267,7 +286,7 @@ def _run_in_scratch(repo: GitRepo, sha: str, command: str, timeout: int) -> tupl
                 pass  # e.g. Windows without symlink rights: the tests run without the installed packages
         try:
             proc = subprocess.run(command, shell=True, cwd=scratch, capture_output=True, text=True, timeout=timeout,
-                                  encoding="utf-8", errors="replace", env={**os.environ, "CI": "1"})  # CI: no watch mode
+                                  encoding="utf-8", errors="replace", env=_env(scratch))
             return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
         except subprocess.TimeoutExpired as exc:
             output = exc.stdout if isinstance(exc.stdout, str) else ""

@@ -18,6 +18,10 @@ still the engineer's own act: the agent can record a quiz but never a verdict.
           "confidence": "sure", "why": "...", "t": "..."}, ...]}, ...],
      "earlier": [<an earlier attempt's record, same shape>]}
 
+A pass is refused when the answers recorded for the attempt say otherwise: its
+last round must be 80% or more right. (With no answers recorded there is nothing
+to check; the panel records every answer of the rounds it asks.)
+
 `rounds` and `earlier` are optional. A record without `result` is a quiz still
 running: read() ignores it, rounds() returns its answers so far. Every write
 also rewrites quiz-log.md in the feature's shared dir: the answers as a page.
@@ -64,6 +68,14 @@ def put(repo: GitRepo, feature: str, sha: str, result: str, summary: str, asked:
     with lock.locked(state.shared_dir(repo, feature)):
         current = _current(path)
         rounds = [] if "result" in current else current.get("rounds", [])  # a finished attempt's rounds are not this one's
+        if result == "pass" and rounds:
+            # The answers are on record, so the core checks the claim: the round answered last decides (a first
+            # round, or the retest after it), by the same 80% rule `--answer` reports as `passing`.
+            last = rounds[-1]["questions"]
+            right = sum(1 for q in last if q["correct"])
+            if not passed(right, len(last)):
+                raise OwnItError(EXIT_USAGE, f"the last recorded round is {right}/{len(last)}, below {PASS_PERCENT}%: "
+                                             "that is not a pass. Retest, or record --result fail")
         if rounds and not asked:
             asked = sum(len(r["questions"]) for r in rounds)
             missed = sum(1 for r in rounds for q in r["questions"] if not q["correct"])
