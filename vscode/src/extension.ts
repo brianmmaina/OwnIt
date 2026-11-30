@@ -1,4 +1,4 @@
-// OwnIt VS Code extension (MVP1, contract 4). Layout: the OwnIt sidebar on the left (Commits graph, Review),
+// OwnIt VS Code extension (MVP1, contract 5). Layout: the OwnIt sidebar on the left (Commits graph, Review),
 // diffs in the middle, the Explainer chat as the right editor column, the coder's Claude Code terminal in the bottom
 // panel. The extension runs the `ownit` CLI for everything it shows or records; the explainer is a background
 // Claude Code session.
@@ -1238,6 +1238,11 @@ async function verdict(sha: string, action: string, note = "", reason = ""): Pro
   openNext = true; // show the next commit's diff
   const entry = result.entry ? ` as ${result.entry}` : "";
   vscode.window.setStatusBarMessage(`OwnIt: ${action} ${sha.slice(0, 7)}${entry}`, 4000);
+  if (result.wip) {
+    // The coder was already on the next step: what it had not committed is kept, not lost.
+    vscode.window.showInformationMessage(`OwnIt: the coder's uncommitted work was set aside as ${String(result.wip).slice(0, 7)} ` +
+      `(git show ${String(result.wip).slice(0, 7)}); the redo starts clean.`);
+  }
 }
 
 let tryTerminal: vscode.Terminal | undefined;

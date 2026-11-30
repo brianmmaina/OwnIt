@@ -1,4 +1,4 @@
-// Running the `ownit` CLI and git (docs/CONTRACT.md section 4, contract 4), and which feature is selected.
+// Running the `ownit` CLI and git (docs/CONTRACT.md section 4, contract 5), and which feature is selected.
 import { execFile } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
@@ -12,7 +12,7 @@ export function setReady(p: Promise<unknown>): void {
   ready = p;
 }
 
-export const CONTRACT = 4;
+export const CONTRACT = 5;
 
 export type Row = {
   commit: string;

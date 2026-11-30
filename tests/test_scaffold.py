@@ -21,5 +21,5 @@ def test_module_imports(name):
 def test_version_json(capsys):
     assert main(["--version", "--json"]) == 0
     info = json.loads(capsys.readouterr().out)
-    assert info["contract"] == 4
+    assert info["contract"] == 5
 
