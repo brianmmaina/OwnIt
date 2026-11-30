@@ -19,7 +19,7 @@ from ownit.errors import EXIT_USAGE, OwnItError
 from ownit.gitops import NOTES_REF, GitRepo
 
 SKILLS = ("ownit-grill-me", "ownit-code", "ownit-review", "ponytail")
-SKILLS_SRC = Path(__file__).resolve().parents[2] / "skills"  # the OwnIt checkout (editable install)
+SKILLS_SRC = Path(__file__).resolve().parents[2] / "skills"  # the OwnIt checkout (editable install), or the VSIX
 
 # Upgrading a repository set up under OwnIt's earlier name, Explain: init moves .explain/ to .ownit/, swaps the
 # `explain hook` entries and `Bash(explain ...)` allow rules for the new ones, copies the review notes to the new
@@ -132,6 +132,11 @@ def skill_files(name: str) -> list[Path]:
     """A skill's files relative to its folder: SKILL.md and its docs (docs/*.md), so agents and engineers can read
     how things work from the installed copy."""
     root = SKILLS_SRC / name
+    if not (root / "SKILL.md").is_file():
+        # A plain `pip install` carries the package but not the skills: say so, instead of an init that reports
+        # success and leaves the agents without their instructions.
+        raise OwnItError(EXIT_USAGE, f"OwnIt's skill {name!r} was not found at {root}. Install OwnIt from its "
+                                     "checkout (pip install -e .) or use the VS Code extension, which carries the skills.")
     return sorted(p.relative_to(root) for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
 
 
@@ -171,6 +176,8 @@ def run_init(repo_root: Path) -> list[Path]:
     skills; return the paths written."""
     repo_root = Path(repo_root)
     written = []
+    for name in SKILLS:
+        skill_files(name)  # refuses before anything is written when this install carries no skills
     migrate_from_explain(repo_root)
 
     config = _guard(repo_root, repo_root / CONFIG_RELPATH)

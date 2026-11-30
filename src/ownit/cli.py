@@ -34,7 +34,7 @@ from ownit import (
     testing,
     verdict,
 )
-from ownit.errors import EXIT_USAGE, OwnItError
+from ownit.errors import EXIT_STALE, EXIT_USAGE, OwnItError
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -395,7 +395,8 @@ def _verdict(args):
                             reason=args.reason, force=args.force,
                             require_quiz=bool(_settings(repo).get("require_quiz", True)))
     entry = f" ({result['entry']})" if result["entry"] else ""
-    return result, f"{args.action} {result['commit'][:7]}{entry}; B is at {result['b'][:7]}"
+    kept = f"; the coder's uncommitted work is kept as {result['wip'][:7]}" if result.get("wip") else ""
+    return result, f"{args.action} {result['commit'][:7]}{entry}; B is at {result['b'][:7]}{kept}"
 
 
 def _steer(args):
@@ -464,6 +465,15 @@ HANDLERS = {"config": _config, "features": _features, "profile": _profile, "spec
             "engineer": _engineer, "verdict": _verdict, "steer": _steer, "discard": _discard, "allow": _allow}
 
 
+ENGINEER_ONLY = ("verdict", "attest", "discard", "allow", "seed")
+
+
+def _engineers(args) -> bool:
+    """A command only the engineer runs (the ones hook.HUMAN_ONLY keeps agents off)."""
+    return (args.command in ENGINEER_ONLY or (args.command == "profile" and bool(args.set_id))
+            or (args.command == "config" and bool(args.pairs)))
+
+
 # ---------------------------------------------------------------------------
 # main: dispatch to the right command.
 # ---------------------------------------------------------------------------
@@ -492,6 +502,11 @@ def main(argv: list[str] | None = None) -> int:
             raise OwnItError(EXIT_USAGE, "no command given; see ownit --help")
         if args.command == "hook":
             return _hook()
+        # The hook reads shell text, which can hide a command (a variable, an eval). The coder's worktree is where
+        # the coder runs and where the engineer never does, so there the command itself refuses too.
+        if _engineers(args) and hook.in_coder_worktree(os.getcwd()):
+            raise OwnItError(EXIT_STALE, f"ownit {args.command} is the engineer's to run, not the coder's: it is "
+                                         "refused inside the coder's worktree. Carry on with `ownit next`.")
         result, human = HANDLERS[args.command](args)
         print(json.dumps({"ok": True, **result}) if args.json else human)
         return 0

@@ -2,7 +2,8 @@
 
 PreToolUse reads the hook's JSON on stdin and answers with a decision, or nothing to allow:
 
-- An agent never records a verdict or an attestation: those are the engineer's.
+- An agent never records a verdict or an attestation, approves a plan or changes OwnIt's settings: those are the
+  engineer's.
 - The coder never runs the explainer's commands (quiz, explanation, interview,
   engineer) and never edits the feature's shared dir outside its worktree: it
   runs without permission prompts, and those records are what the review rests on.
@@ -30,9 +31,14 @@ import re
 from ownit import lock, scoping, state
 from ownit.errors import utc_now
 
-HUMAN_ONLY = re.compile(r"\bownit\s+(verdict|attest|discard|allow|seed|profile\s+--set)\b")
-READS_SCOPING = re.compile(r"\bownit\s+next\b")
-EXPLAINER_ONLY = re.compile(r"\bownit\s+(quiz|explanation|interview|engineer)\b")
+# `ownit` as it may be written before its subcommand: quoted, as a path or a module (`python -m ownit.cli`), and
+# with global flags in between (`ownit --json verdict` runs the same command as `ownit verdict --json`).
+# A regular expression over shell text cannot see through a variable or an eval, so the commands themselves also
+# refuse to run from the coder's worktree (cli.main); this is the first line, not the only one.
+_OWNIT = r"\bownit(?:\.cli|\.__main__)?(?:\.exe|\.cmd)?['\"]?(?:\s+--?[A-Za-z][\w-]*)*\s+['\"]?"
+HUMAN_ONLY = re.compile(_OWNIT + r"(?:(?:verdict|attest|discard|allow|seed)\b|(?:profile|config)\b[^\n;&|]*?\s--set\b)")
+READS_SCOPING = re.compile(_OWNIT + r"next\b")
+EXPLAINER_ONLY = re.compile(_OWNIT + r"(?:quiz|explanation|interview|engineer)\b")
 FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 # An ownit command wrapped so that it no longer starts with `ownit ...`: the allow rules of the planner and the
 # explainer (`Bash(ownit spec:*)`, ...) only match a command that starts with it, so these are refused anyway.
@@ -70,6 +76,11 @@ def _coder_shared(cwd: str) -> str | None:
         if parent == path:
             return None
         path = parent
+
+
+def in_coder_worktree(cwd: str) -> bool:
+    """Whether `cwd` is the coder's worktree (or a folder inside it)."""
+    return _coder_shared(cwd) is not None
 
 
 def track(payload: dict) -> None:
@@ -142,13 +153,15 @@ def _scoping_changed(cwd: str) -> str | None:
     return "\n".join(lines) or "(no open entries)"
 
 
-OWNIT_HEREDOC = re.compile(r"^\s*ownit\s[^\n]*<<-?\s*(['\"]?)(\w+)\1\s*\n(.*)\n\s*\2\s*$", re.S)
+# The tag must be quoted (<<'SPEC'): with a bare tag the shell still runs `...` and $(...) inside the text.
+OWNIT_HEREDOC = re.compile(r"^\s*ownit\s[^\n]*<<-?\s*(['\"])(\w+)\1\s*\n(.*)\n\s*\2\s*$", re.S)
 
 
 def _command_line(command: str) -> str:
     """The part of a command that runs. For `ownit spec ... <<'SPEC'` + text + `SPEC` and nothing after it, only
     its first line: the text is the engineer's spec or plan handed to ownit, which may well mention
-    `ownit seed` or `ownit verdict`, not commands. A heredoc fed to anything else (bash, sh) is checked whole."""
+    `ownit seed` or `ownit verdict`, not commands. A heredoc fed to anything else (bash, sh) is checked whole, and
+    so is one with an unquoted tag (<<SPEC): there the shell runs any `...` or $(...) in the text."""
     match = OWNIT_HEREDOC.match(command)
     if not match or any(line.strip() == match.group(2) for line in match.group(3).split("\n")):
         return command  # no such heredoc, or its tag closes earlier and more commands follow: check it all
@@ -194,7 +207,8 @@ def decide(payload: dict) -> dict | None:
         command = _command_line(command)
         if HUMAN_ONLY.search(command):
             return _deny("Only the engineer approves the plan, records verdicts, attests, discards features, picks "
-                         "the profile and changes what the coder may run. Ask them to do it themselves.")
+                         "the profile, changes OwnIt's settings and changes what the coder may run. Ask them to do "
+                         "it themselves.")
         refused = _coder_refused(payload, command)
         if refused:
             return _deny(refused)

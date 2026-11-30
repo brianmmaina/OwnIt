@@ -11,6 +11,7 @@ import pytest
 from helpers import git, init_repo
 from ownit import install, scoping, state
 from ownit.cli import main
+from ownit.errors import OwnItError
 from ownit.gitops import GitRepo
 
 PLAN = (Path(__file__).resolve().parents[1] / "fixtures" / "plan.md").read_text(encoding="utf-8")
@@ -46,6 +47,43 @@ def started(tmp_path, monkeypatch, capsys):
 def test_agents_cannot_record_verdicts(monkeypatch, capsys, tmp_path, command):
     decision = hook(monkeypatch, capsys, bash(command, tmp_path))
     assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    "ownit --json verdict abc approve --force",  # a global flag before the subcommand runs the same command
+    "ownit --json seed --feature tags",
+    '"ownit" verdict abc approve',
+    "'ownit' 'attest' --interview passed",
+    "python -m ownit.cli verdict abc approve",
+    "/home/me/bin/ownit discard tags",
+    "ownit profile --json --set domain-science",
+    "ownit config --set require_quiz=false",  # the settings are the engineer's too
+    "ownit config --json --set test_command=true",
+])
+def test_the_engineers_commands_are_denied_however_ownit_is_spelled(monkeypatch, capsys, tmp_path, command):
+    decision = hook(monkeypatch, capsys, bash(command, tmp_path))
+    assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("command", ["ownit config --json", "ownit profile --json", "ownit status --feature seed",
+                                     "ownit commit 1 -m 'seed the config --set docs' --json", "ownit --json next"])
+def test_commands_that_only_look_like_the_engineers_pass(monkeypatch, capsys, tmp_path, command):
+    assert hook(monkeypatch, capsys, bash(command, tmp_path)) is None
+
+
+@pytest.mark.parametrize("argv", [["verdict", "abc", "approve"], ["seed"], ["attest", "--interview", "passed"],
+                                  ["allow", "Bash(rm:*)"], ["discard", "tags"], ["config", "--set", "require_quiz=false"],
+                                  ["profile", "--set", "domain-science"]])
+def test_the_engineers_commands_refuse_inside_the_coders_worktree(monkeypatch, capsys, started, argv):
+    """The hook reads shell text and can be fooled (`O=verdict; ownit $O ...`); the command itself is the backstop."""
+    monkeypatch.chdir(started / state.WORKTREE_DIR)
+    assert main([*argv, "--json"]) == 3
+    assert "engineer's to run" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_the_coders_own_commands_still_run_in_its_worktree(monkeypatch, capsys, started):
+    monkeypatch.chdir(started / state.WORKTREE_DIR)
+    assert main(["config", "--json"]) == 0 and main(["status", "--json"]) == 0
 
 
 def test_other_calls_and_garbage_are_allowed(monkeypatch, capsys, tmp_path):
@@ -131,6 +169,15 @@ def test_init_writes_and_merges(tmp_path):
     install.run_init(repo)  # again: neither the hook nor the allow list is added twice
     again = json.loads((repo / ".claude" / "settings.json").read_text())
     assert again["hooks"]["PreToolUse"] == [install.HOOK] and again["permissions"]["allow"] == list(install.ALLOW)
+
+
+def test_init_refuses_when_the_install_has_no_skills(tmp_path, monkeypatch):
+    """A plain `pip install` has the package but not skills/: init says so and writes nothing."""
+    repo = init_repo(tmp_path / "repo")
+    monkeypatch.setattr(install, "SKILLS_SRC", tmp_path / "no-skills-here")
+    with pytest.raises(OwnItError, match="was not found"):
+        install.run_init(repo)
+    assert not (repo / ".ownit").exists() and not (repo / ".claude").exists()
 
 
 def test_init_refuses_a_symlinked_settings_dir(tmp_path):
@@ -315,6 +362,10 @@ def test_a_plan_that_mentions_engineer_commands_can_be_saved(monkeypatch, capsys
     assert hook(monkeypatch, capsys, bash(chained, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"
     sneaky = "ownit plan save --json <<'P'\nx\nP\nownit verdict abc approve\nP"  # the heredoc ends at the first P
     assert hook(monkeypatch, capsys, bash(sneaky, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"
+    # An unquoted tag: the shell runs `...` and $(...) inside the text, so the text is checked like any command.
+    for body in ("Approve with `ownit seed --feature test`", "$(ownit verdict abc approve --force)"):
+        unquoted = f"ownit spec --feature test --json <<SPEC\n{body}\nSPEC"
+        assert hook(monkeypatch, capsys, bash(unquoted, tmp_path))["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 @pytest.mark.parametrize("command", ["ownit quiz abc --result pass --summary ok --json",
