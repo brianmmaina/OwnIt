@@ -126,12 +126,12 @@
 
 <section class="sec" id="video">
   <div class="wrap">
-    <div class="eyebrow">The presentation</div>
-    <h2>See OwnIt run, start to finish</h2>
-    <div class="video">
-      <svg class="vlogo" viewBox="70 76 256 366" aria-hidden="true"><use href="#logo" x="70" y="76" width="256" height="366"/></svg>
-      <button class="play" type="button" aria-label="Play the presentation video (coming soon)"></button>
-      <div class="vmeta" data-site="videoLabel">Presentation video · coming soon</div>
+    <div class="eyebrow">The teaser</div>
+    <h2>OwnIt in one minute</h2>
+    <div class="video" id="vbox">
+      <video id="teaser" preload="none" playsinline poster="media/ownit-teaser-poster.jpg" aria-label="OwnIt teaser video"></video>
+      <button class="play" id="vplay" type="button" aria-label="Play the OwnIt teaser"></button>
+      <div class="vmeta" data-site="videoLabel">Teaser · 1 min</div>
     </div>
   </div>
 </section>
@@ -161,12 +161,15 @@
 const SITE={
   name:"OwnIt",
   links:{install:"https://marketplace.visualstudio.com/items?itemName=ownit.ownit-vscode",github:"https://github.com/brianmmaina/explain"},
-  videoLabel:"Presentation video · coming soon",
-  video:null /* e.g. "media/presentation.mp4" once it exists */
+  videoLabel:"Teaser · 1 min",
+  video:"media/ownit-teaser.mp4" /* the teaser; poster image: media/ownit-teaser-poster.jpg */
 };
 (function(){
   document.querySelectorAll("[data-href]").forEach(a=>{const u=SITE.links[a.dataset.href];if(u)a.href=u});
   document.querySelectorAll("[data-site]").forEach(el=>{const v=SITE[el.dataset.site];if(v)el.textContent=v});
+  /* teaser video: loads only when Play is pressed */
+  const tv=document.getElementById("teaser"),vbox=document.getElementById("vbox");
+  if(tv&&SITE.video){document.getElementById("vplay").addEventListener("click",()=>{if(!tv.src)tv.src=SITE.video;tv.controls=true;vbox.classList.add("playing");tv.play()});}
 
   const root=document.documentElement,tb=document.getElementById("theme");
   const sysDark=()=>matchMedia("(prefers-color-scheme: dark)").matches;
@@ -180,7 +183,7 @@ const SITE={
   label();
 
   const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const stacked=()=>innerWidth<=860||reduce;
+  const stacked=()=>reduce||innerHeight<=520; /* phones keep the scroll effects; only reduced motion or very short (landscape) screens stack */
   const $=id=>document.getElementById(id);
   const prog=el=>{const r=el.getBoundingClientRect(),t=r.height-innerHeight;return t<=0?1:Math.max(0,Math.min(.999,-r.top/t))};
 
@@ -195,7 +198,7 @@ const SITE={
   const steps=[...document.querySelectorAll("#steps li")];
   const htrack=$("htrack"),hitems=[...htrack.children],hlabels=[...document.querySelectorAll(".hprog span")];
   function hscroll(){
-    if(stacked()||innerHeight<=520){htrack.style.transform="";hitems.forEach(li=>{li.classList.add("on");li.style.transform="";li.style.opacity=""});return}
+    if(stacked()){htrack.style.transform="";hitems.forEach(li=>{li.classList.add("on");li.style.transform="";li.style.opacity=""});return}
     const p=prog($("overview"));
     // hold on Plan at the start and on Own at the end, so the last card reads as finished
     const c=Math.max(0,Math.min(1,(p-.06)/.74))*(hitems.length-1);
