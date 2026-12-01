@@ -32,7 +32,16 @@ html.theming,html.theming *{transition:background-color .5s ease,color .5s ease,
 @media (prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation:none}html.theming,html.theming *{transition:none!important}}
 .bi{width:18px;height:18px;flex:none;margin-right:8px;vertical-align:-3px}.btn .bi{margin-right:0}.bi.sm{width:14px;height:14px;margin-right:6px;vertical-align:-2px}
 .theme{background:none;border:1px solid var(--line);color:var(--ink);border-radius:999px;min-height:36px;padding:0 12px;font:500 13px var(--body);cursor:pointer}
-@media (max-width:720px){.nav a.l{display:none}}
+/* phones: brand + theme on the first row, the links on a second row */
+:root{--navh:60px}
+html{scroll-padding-top:var(--navh)}
+@media (max-width:720px){
+  :root{--navh:94px}
+  .nav .wrap{flex-wrap:wrap;gap:2px 18px;min-height:var(--navh);padding-top:8px;padding-bottom:6px;align-content:center}
+  .nav .wrap::after{content:"";order:3;flex-basis:100%;height:0}
+  .nav .theme{order:2}
+  .nav a.l{display:inline-flex;align-items:center;order:4;font-size:14px;min-height:34px}
+}
 
 /* hero */
 .hero{padding-block:clamp(48px,9vw,110px) 0;text-align:left}
@@ -196,7 +205,7 @@ footer .brand{font-size:17px;margin-right:auto}
 
 /* phones and narrow tablets: same scroll effects, laid out in one column inside the pinned stage */
 @media (max-width:860px){
-  .kstage,.stage,.hstage{top:calc(env(safe-area-inset-top,0px) + 56px);height:calc(100svh - 56px)}
+  .kstage,.stage,.hstage{top:calc(env(safe-area-inset-top,0px) + var(--navh));height:calc(100svh - var(--navh))}
   .kscroll{height:300svh}
   .kstage{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);gap:18px;align-items:start;padding-block:18px 12px}
   .kleft{gap:8px}
