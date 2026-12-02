@@ -63,13 +63,13 @@ node installer/install.js</code></pre><p>Add <code>--insiders</code> or <code>--
 /* ===== SITE CONFIG (content) ===== becomes site.config.js in the repo */
 const SITE={
   name:"OwnIt",
-  links:{install:"https://marketplace.visualstudio.com/items?itemName=ownit.ownit",github:"https://github.com/brianmmaina/explain"},
+  links:{install:"https://marketplace.visualstudio.com/items?itemName=ownit.ownit",github:"https://github.com/brianmmaina/OwnIt"},
   videoLabel:"Presentation video · coming soon",
   video:null, /* e.g. "media/presentation.mp4" once it exists */
   /* The Recordly walkthrough, shown in step 04. Set src (and poster) when the video exists,
      and the start of each chapter in seconds. Until src is set, everything says "soon". */
-  walkthrough:{src:null, poster:null, length:"4 min",
-    chapters:[["Plan",0],["Build",60],["Understand",120],["Own",180]]}
+  walkthrough:{src:"media/ownit-demo.mp4", poster:"media/ownit-demo-poster.jpg", length:"7 min",
+    chapters:[["Plan",34],["Build",150],["Understand",186],["Own",337]]}
 };
 (function(){
   document.querySelectorAll("[data-href]").forEach(a=>{const u=SITE.links[a.dataset.href];if(u)a.href=u});
