@@ -19,10 +19,12 @@
   <a href="#quick-start">Quick start</a>
 </p>
 
-OwnIt runs an AI coding agent for you, so you still build at agent speed. After each change, OwnIt explains what it
-does in plain words and asks you a few quick questions. A change becomes part of your project only once you
-understand it. The agent can't race ahead of you: if too many changes are waiting for your review, it pauses until
-you catch up.
+OwnIt is a review protocol for agent-written code, and git enforces it. Your coding agent commits to a branch of its
+own. A commit moves to your branch only after you've read an explanation of it and passed a short check on what it
+does. The agent can't get more than two unreviewed commits ahead of you (you can change the limit): past that, it
+waits. When the feature is done, the PR comes with a record in git of what you reviewed and how you answered.
+
+You still build at agent speed. You just can't merge code you don't understand.
 
 ## See it in a minute
 
@@ -60,6 +62,26 @@ you catch up.
     <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/own-dark.webp"><img src="docs/media/own-light.webp" alt="Every step approved and on your branch"></picture></td>
   </tr>
 </table>
+
+## Enforced, not prompted
+
+The models write and explain code. Everything that decides what reaches your branch is plain code that doesn't call
+a model:
+
+- **Two branches.** The agent commits to `ownit-work/<feature>`. Only commits you've approved reach
+  `ownit/<feature>`, and that branch becomes the PR. The commits waiting for review are the difference between the
+  two branches.
+- **A hard limit.** Once too many commits are unreviewed, `ownit next` makes the agent wait and `ownit commit`
+  refuses its next plan step. The limit is `max_unverified`, 2 by default.
+- **Roles the agents can't cross.** Hooks block every agent from recording a verdict or signing off; only you can.
+  The coding agent can't run the explaining agent's commands either.
+- **Impact without a model.** For each commit, OwnIt finds the changed Python functions and classes, the code that
+  uses them, the related tests and any drift from the plan, using only git and Python's `ast` module.
+- **A record that stays in git.** Every explanation, verdict and pre-flight answer is saved in a git note
+  (`refs/notes/ownit`) on the sign-off commit. That commit changes no files, so the PR diff is only the feature code.
+
+The core is Python's standard library and git, nothing else. Today the agents run in Claude Code. The
+[core/extension contract](docs/CONTRACT.md) is how others can plug in.
 
 ## Features
 
