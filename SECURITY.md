@@ -4,7 +4,7 @@ OwnIt runs coding agents on your machine, so a hole in it can matter. Please rep
 
 ## Reporting a vulnerability
 
-Use [GitHub's private vulnerability reporting](https://github.com/brianmmaina/explain/security/advisories/new). Do
+Use [GitHub's private vulnerability reporting](https://github.com/brianmmaina/OwnIt/security/advisories/new). Do
 not open a public issue. Include what you found, how to reproduce it, and what an attacker could do with it. We aim
 to reply within a week.
 

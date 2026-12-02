@@ -14,8 +14,8 @@
 
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=ownit.ownit">VS Code Marketplace</a> ·
-  <a href="https://brianmmaina.github.io/explain/">Website</a> ·
-  <a href="https://brianmmaina.github.io/explain/docs.html">Docs</a> ·
+  <a href="https://brianmmaina.github.io/OwnIt/">Website</a> ·
+  <a href="https://brianmmaina.github.io/OwnIt/docs.html">Docs</a> ·
   <a href="#quick-start">Quick start</a>
 </p>
 
@@ -88,7 +88,7 @@ OwnIt is in alpha and works with Claude Code today.
 4. Open each commit, read every file to the end, then **Approve**, **Patch** or **Reject** it.
 5. When every commit is approved, do the sign-off interview, then **Attest and open PR**.
 
-The full guide is [vscode/README.md](vscode/README.md), and the [docs](https://brianmmaina.github.io/explain/docs.html)
+The full guide is [vscode/README.md](vscode/README.md), and the [docs](https://brianmmaina.github.io/OwnIt/docs.html)
 cover every setting.
 
 ## Install
@@ -103,11 +103,10 @@ Search for **OwnIt** in the Extensions view, or run `code --install-extension ow
 ### From source
 
 Read every line before it runs, or install into VS Code Insiders or Cursor. This also needs Node.js 16+, for the build.
-OwnIt was called Explain, which is why the repository is still `explain.git`.
 
 ```bash
-git clone https://github.com/brianmmaina/explain.git
-cd explain
+git clone https://github.com/brianmmaina/OwnIt.git
+cd OwnIt
 node installer/install.js            # add --insiders or --cursor for those editors
 ```
 

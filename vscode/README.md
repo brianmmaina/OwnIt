@@ -6,10 +6,10 @@ OwnIt runs an AI coding agent (Claude Code) inside VS Code, so you still build a
 explains the code in plain words and asks you a few quick questions. A change becomes part of your project only once
 you understand it. The agent can't race ahead: if too many changes are waiting for your review, it pauses.
 
-[Website](https://brianmmaina.github.io/explain/) · [Docs](https://brianmmaina.github.io/explain/docs.html) ·
-[Source code](https://github.com/brianmmaina/explain) · [Issues](https://github.com/brianmmaina/explain/issues)
+[Website](https://brianmmaina.github.io/OwnIt/) · [Docs](https://brianmmaina.github.io/OwnIt/docs.html) ·
+[Source code](https://github.com/brianmmaina/OwnIt) · [Issues](https://github.com/brianmmaina/OwnIt/issues)
 
-![OwnIt in VS Code: commits to review on the left, the highlighted code in the middle, a pre-flight question in the chat](https://raw.githubusercontent.com/brianmmaina/explain/fb58cb1b0cf201c8abe74a5856fbf042a3a36e0d/docs/media/window-light.webp)
+![OwnIt in VS Code: commits to review on the left, the highlighted code in the middle, a pre-flight question in the chat](https://raw.githubusercontent.com/brianmmaina/OwnIt/fb58cb1b0cf201c8abe74a5856fbf042a3a36e0d/docs/media/window-light.webp)
 
 ## How it works
 
@@ -22,7 +22,7 @@ you understand it. The agent can't race ahead: if too many changes are waiting f
 
 | Plan | Understand | Own |
 | --- | --- | --- |
-| ![The planning chat asks how the code works and saves a plan](https://raw.githubusercontent.com/brianmmaina/explain/fb58cb1b0cf201c8abe74a5856fbf042a3a36e0d/docs/media/grill-light.webp) | ![The chat explains a change and runs the pre-flight check](https://raw.githubusercontent.com/brianmmaina/explain/fb58cb1b0cf201c8abe74a5856fbf042a3a36e0d/docs/media/understand-light.webp) | ![Every step approved and on your branch](https://raw.githubusercontent.com/brianmmaina/explain/fb58cb1b0cf201c8abe74a5856fbf042a3a36e0d/docs/media/own-light.webp) |
+| ![The planning chat asks how the code works and saves a plan](https://raw.githubusercontent.com/brianmmaina/OwnIt/fb58cb1b0cf201c8abe74a5856fbf042a3a36e0d/docs/media/grill-light.webp) | ![The chat explains a change and runs the pre-flight check](https://raw.githubusercontent.com/brianmmaina/OwnIt/fb58cb1b0cf201c8abe74a5856fbf042a3a36e0d/docs/media/understand-light.webp) | ![Every step approved and on your branch](https://raw.githubusercontent.com/brianmmaina/OwnIt/fb58cb1b0cf201c8abe74a5856fbf042a3a36e0d/docs/media/own-light.webp) |
 
 ## Features
 
@@ -71,11 +71,11 @@ it under **Settings → Test command**. Install the project's dependencies in yo
 ## Report a problem
 
 The `…` menu on the OwnIt view → **Report a Problem**. It opens a filled-in report and copies it. Add what happened,
-check it holds nothing private, and [open an issue](https://github.com/brianmmaina/explain/issues).
+check it holds nothing private, and [open an issue](https://github.com/brianmmaina/OwnIt/issues).
 
 ## Install from source
 
-To read the code before it runs: `git clone https://github.com/brianmmaina/explain.git`, then
+To read the code before it runs: `git clone https://github.com/brianmmaina/OwnIt.git`, then
 `node installer/install.js` inside the `explain` folder (add `--insiders` or `--cursor` for those editors).
 
 Built on [git-signoff](https://github.com/jerrylin96/git-signoff) by Jerry Lin. MIT license.

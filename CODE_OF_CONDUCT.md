@@ -9,6 +9,6 @@ project space.
 ## Reporting
 
 Report unacceptable behavior privately to the maintainers through
-[GitHub's private vulnerability and conduct reporting](https://github.com/brianmmaina/explain/security/advisories/new)
+[GitHub's private vulnerability and conduct reporting](https://github.com/brianmmaina/OwnIt/security/advisories/new)
 or by contacting a maintainer directly. Reports are handled in confidence, and the maintainers will act on them as
 the Contributor Covenant's enforcement guidelines describe.

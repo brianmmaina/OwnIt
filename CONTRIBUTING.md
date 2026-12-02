@@ -9,7 +9,7 @@ how to send a change.
 You need git, Python 3.10+, Node.js 18+ and VS Code. Claude Code is only needed to run the agents by hand.
 
 ```bash
-git clone https://github.com/brianmmaina/explain.git ownit && cd ownit
+git clone https://github.com/brianmmaina/OwnIt.git ownit && cd ownit
 python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e '.[dev]'                            # the `ownit` command, from this checkout
 cd vscode && npm ci && npm run compile

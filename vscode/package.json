@@ -33,9 +33,9 @@
     "git",
     "pull request"
   ],
-  "homepage": "https://brianmmaina.github.io/explain/",
+  "homepage": "https://brianmmaina.github.io/OwnIt/",
   "bugs": {
-    "url": "https://github.com/brianmmaina/explain/issues"
+    "url": "https://github.com/brianmmaina/OwnIt/issues"
   },
   "engines": {
     "vscode": "^1.90.0"
@@ -466,6 +466,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/brianmmaina/explain"
+    "url": "https://github.com/brianmmaina/OwnIt"
   }
 }
