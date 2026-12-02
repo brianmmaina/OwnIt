@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from explain.errors import EXIT_USAGE, ExplainError
-from explain.plan import Step, parse, revision
+from ownit.errors import EXIT_USAGE, OwnItError
+from ownit.plan import Step, parse, revision
 
 FIXTURE_PLAN = Path(__file__).resolve().parents[1] / "fixtures" / "plan.md"
 
@@ -27,7 +27,7 @@ Free text before the first step is ignored.
 
 
 def rejects(text: str, *fragments: str) -> str:
-    with pytest.raises(ExplainError) as info:
+    with pytest.raises(OwnItError) as info:
         parse(text)
     assert info.value.code == EXIT_USAGE
     message = str(info.value)
@@ -160,7 +160,7 @@ def test_rejects_malformed_dependency():
 
 
 def test_revision_format():
-    """FR-7: plan_rev is part of every batch fingerprint."""
+    """FR-7: plan_rev is "sha256:" and 64 hex digits."""
     rev = revision(GOOD)
     assert rev.startswith("sha256:") and len(rev) == len("sha256:") + 64
 

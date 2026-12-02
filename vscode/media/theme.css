@@ -1,0 +1,63 @@
+/* OwnIt theme: the only place colors, radii and spacing are defined (docs/THEME.md).
+ * Every token is built on VS Code's own theme variables, so the panel follows the user's light, dark or
+ * high-contrast theme. views.css and any new view use these tokens, never a raw --vscode-* color or a hex value. */
+:root {
+  /* Verdict colors: one meaning each, used for dots, tags, banners and buttons alike. */
+  --ex-approve: var(--vscode-charts-green);   /* approved, on B, passed */
+  --ex-patch: var(--vscode-charts-orange);    /* patch, waiting on the engineer, needs attention */
+  --ex-reject: var(--vscode-charts-red);      /* reject, dropped, failed */
+  --ex-next: var(--vscode-charts-blue);       /* the commit up for review, progress, the pre-flight check */
+  --ex-pending: var(--vscode-descriptionForeground); /* written but not reviewed yet */
+
+  /* Tints of the verdict colors, for backgrounds behind text. */
+  --ex-approve-tint: color-mix(in srgb, var(--ex-approve) 25%, transparent);
+  --ex-patch-tint: color-mix(in srgb, var(--ex-patch) 18%, transparent);
+  --ex-reject-tint: color-mix(in srgb, var(--ex-reject) 22%, transparent);
+  --ex-next-tint: color-mix(in srgb, var(--ex-next) 25%, transparent);
+
+  /* Text */
+  --ex-fg: var(--vscode-foreground);
+  --ex-muted: var(--vscode-descriptionForeground);
+  --ex-link: var(--vscode-textLink-foreground);
+  --ex-error: var(--vscode-errorForeground);
+  --ex-warn: var(--vscode-editorWarning-foreground);
+
+  /* Surfaces and lines */
+  --ex-surface: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  --ex-raised: var(--vscode-editorWidget-background);
+  --ex-border: var(--vscode-editorWidget-border, var(--vscode-panel-border));
+  --ex-section-border: var(--vscode-sideBarSectionHeader-border, var(--vscode-editorWidget-border));
+  --ex-hover: var(--vscode-list-hoverBackground);
+  --ex-selected-bg: var(--vscode-list-activeSelectionBackground);
+  --ex-selected-fg: var(--vscode-list-activeSelectionForeground);
+  --ex-focus: var(--vscode-focusBorder);
+  --ex-badge-bg: var(--vscode-badge-background);
+  --ex-badge-fg: var(--vscode-badge-foreground);
+  --ex-code-bg: var(--vscode-textCodeBlock-background);
+  --ex-quote-bg: var(--vscode-textBlockQuote-background);
+  --ex-quote-border: var(--vscode-textBlockQuote-border);
+
+  /* Controls */
+  --ex-button-bg: var(--vscode-button-background);
+  --ex-button-fg: var(--vscode-button-foreground);
+  --ex-button-hover: var(--vscode-button-hoverBackground);
+  --ex-button2-bg: var(--vscode-button-secondaryBackground);
+  --ex-button2-fg: var(--vscode-button-secondaryForeground);
+  --ex-button2-hover: var(--vscode-button-secondaryHoverBackground);
+  --ex-input-bg: var(--vscode-input-background);
+  --ex-input-fg: var(--vscode-input-foreground);
+  --ex-input-border: var(--vscode-input-border, transparent);
+
+  /* Type */
+  --ex-font: var(--vscode-font-family);
+  --ex-font-size: var(--vscode-font-size);
+  --ex-mono: var(--vscode-editor-font-family);
+  --ex-small: 0.85em;
+
+  /* Shape and rhythm */
+  --ex-radius: 3px;      /* rows, tags, buttons */
+  --ex-radius-lg: 6px;   /* chat bubbles, cards */
+  --ex-gap: 6px;         /* between controls */
+  --ex-pad: 8px;         /* inside cards and banners */
+  --ex-motion: 0.5s ease; /* commits sliding between lanes */
+}

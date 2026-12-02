@@ -14,14 +14,14 @@ jobs:
         os: [ubuntu-latest]
         python-version: ["3.10", "3.13"]
         include:
-          # NFR-4: the ledger lock must work on all three platforms
+          # NFR-4: the shared-dir lock must work on all three platforms
           - os: windows-latest
             python-version: "3.13"
           - os: macos-latest
             python-version: "3.13"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e '.[dev]'
@@ -33,9 +33,10 @@ jobs:
       run:
         working-directory: vscode
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - run: npm install
+      - run: npm ci
       - run: npm run compile
+      - run: npm test

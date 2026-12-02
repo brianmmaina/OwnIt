@@ -1,0 +1,27 @@
+name: Bug
+description: Something in OwnIt does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Start a feature\n2. Approve the plan\n3. ..."
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: "From Settings in the OwnIt panel or `ownit --version`: extension, core, editor, OS."
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: Anything from the "OwnIt" output channel or the error message. Leave out secrets and private code.
+      render: text

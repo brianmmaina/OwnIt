@@ -1,20 +1,53 @@
 {
-  "name": "explain-vscode",
-  "displayName": "Explain",
-  "description": "Review agent-written code batch by batch, with explanations.",
-  "version": "0.0.1",
-  "publisher": "explain-lab",
-  "private": true,
+  "name": "ownit",
+  "displayName": "OwnIt: Understand AI-Written Code",
+  "description": "Understand every AI change before it's yours. Claude Code builds in small commits; OwnIt explains each one, quizzes you on it, and adds it to your branch only when you approve.",
+  "version": "0.1.1",
+  "publisher": "ownit",
   "license": "MIT",
+  "icon": "media/marketplace-icon.png",
+  "galleryBanner": {
+    "color": "#F3F1EA",
+    "theme": "light"
+  },
+  "preview": true,
+  "keywords": [
+    "ai",
+    "ai agent",
+    "coding agent",
+    "claude",
+    "claude code",
+    "code review",
+    "ai code review",
+    "commit review",
+    "code comprehension",
+    "code explanation",
+    "explain code",
+    "understand code",
+    "ai generated code",
+    "vibe coding",
+    "human in the loop",
+    "quiz",
+    "learning",
+    "students",
+    "git",
+    "pull request"
+  ],
+  "homepage": "https://brianmmaina.github.io/OwnIt/",
+  "bugs": {
+    "url": "https://github.com/brianmmaina/OwnIt/issues"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
   "categories": [
-    "Other"
+    "SCM Providers",
+    "Machine Learning",
+    "Education"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "workspaceContains:.explain/config.json"
+    "onStartupFinished"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -28,72 +61,411 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "explain",
-          "title": "Explain",
-          "icon": "media/explain.svg"
+          "id": "ownit",
+          "title": "OwnIt",
+          "icon": "media/icon.svg"
         }
       ]
     },
     "views": {
-      "explain": [
+      "ownit": [
         {
-          "id": "explain.plan",
-          "name": "Plan"
-        },
-        {
-          "id": "explain.overview",
-          "name": "Batch",
-          "type": "webview"
+          "type": "webview",
+          "id": "ownit.commits",
+          "name": "Review"
         }
       ]
     },
     "commands": [
       {
-        "command": "explain.init",
-        "title": "Explain: Initialize Repository"
+        "command": "ownit.init",
+        "title": "Initialize Repository",
+        "category": "OwnIt"
       },
       {
-        "command": "explain.verify",
-        "title": "Explain: Verify Batch"
+        "command": "ownit.start",
+        "title": "Start a Feature",
+        "category": "OwnIt",
+        "icon": "$(add)"
       },
       {
-        "command": "explain.patch",
-        "title": "Explain: Patch Batch"
+        "command": "ownit.discard",
+        "title": "Discard Feature",
+        "category": "OwnIt",
+        "icon": "$(trash)"
       },
       {
-        "command": "explain.reject",
-        "title": "Explain: Reject Batch"
+        "command": "ownit.selectFeature",
+        "title": "Select Feature",
+        "category": "OwnIt",
+        "icon": "$(list-selection)"
       },
       {
-        "command": "explain.steer",
-        "title": "Explain: Steer the Coder"
+        "command": "ownit.showCoder",
+        "title": "Show the Coder",
+        "category": "OwnIt"
       },
       {
-        "command": "explain.openPlan",
-        "title": "Explain: Open Plan"
+        "command": "ownit.showChat",
+        "title": "Show the Explainer",
+        "category": "OwnIt",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "ownit.launchCoder",
+        "title": "Open the Coder's Terminal",
+        "category": "OwnIt",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "ownit.restartExplainer",
+        "title": "Restart the Explainer",
+        "category": "OwnIt",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "ownit.explainAgain",
+        "title": "Write Missing Commit Explanations",
+        "category": "OwnIt"
+      },
+      {
+        "command": "ownit.stopChat",
+        "title": "Stop the Chat's Reply",
+        "category": "OwnIt"
+      },
+      {
+        "command": "ownit.refresh",
+        "title": "Refresh",
+        "category": "OwnIt",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "ownit.openPlan",
+        "title": "Open scoping.md",
+        "category": "OwnIt",
+        "icon": "$(book)"
+      },
+      {
+        "command": "ownit.steer",
+        "title": "Steer the Coder",
+        "category": "OwnIt",
+        "icon": "$(megaphone)"
+      },
+      {
+        "command": "ownit.attest",
+        "title": "Attest and Open PR",
+        "category": "OwnIt",
+        "icon": "$(verified)"
+      },
+      {
+        "command": "ownit.replyNote",
+        "title": "Ask the Explainer",
+        "category": "OwnIt"
+      },
+      {
+        "command": "ownit.quizTrue",
+        "title": "True",
+        "category": "OwnIt"
+      },
+      {
+        "command": "ownit.quizFalse",
+        "title": "False",
+        "category": "OwnIt"
+      },
+      {
+        "command": "ownit.quizDontKnow",
+        "title": "I don't know",
+        "category": "OwnIt"
+      },
+      {
+        "command": "ownit.settings",
+        "title": "Settings",
+        "category": "OwnIt",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "ownit.explainSelection",
+        "title": "Explain This",
+        "category": "OwnIt"
+      },
+      {
+        "command": "ownit.askAboutSelection",
+        "title": "Ask About This…",
+        "category": "OwnIt"
+      },
+      {
+        "command": "ownit.selectionReply",
+        "title": "Ask",
+        "category": "OwnIt"
+      },
+      {
+        "command": "ownit.reportProblem",
+        "title": "Report a Problem",
+        "category": "OwnIt",
+        "icon": "$(report)"
       }
     ],
     "configuration": {
-      "title": "Explain",
+      "title": "OwnIt",
       "properties": {
-        "explain.pythonPath": {
+        "ownit.pythonPath": {
           "type": "string",
           "default": "",
-          "description": "Python 3.10+ used to run the bundled core."
+          "description": "Python 3.10+ with ownit installed, for working on the core. Empty: use the core bundled in the extension."
+        },
+        "ownit.claudePath": {
+          "type": "string",
+          "default": "",
+          "description": "Claude Code executable for the agents. Empty: `claude` from PATH."
+        },
+        "ownit.coderModel": {
+          "type": "string",
+          "enum": [
+            "default",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "default": "default",
+          "description": "Model for the coder. default: whatever Claude Code is set to."
+        },
+        "ownit.explainerModel": {
+          "type": "string",
+          "enum": [
+            "default",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "default": "default",
+          "description": "Model for grill-me, the explainer and the pre-flight check. default: whatever Claude Code is set to."
+        },
+        "ownit.quizModel": {
+          "type": "string",
+          "enum": [
+            "default",
+            "opus",
+            "sonnet",
+            "haiku"
+          ],
+          "default": "default",
+          "description": "Model that prepares each commit's pre-flight check questions in the background. A faster one (sonnet, haiku) has them ready sooner. default: the explainer's model."
+        },
+        "ownit.you.profile": {
+          "type": "string",
+          "enum": [
+            "student",
+            "domain-scientist",
+            "software-engineer",
+            "custom"
+          ],
+          "enumDescriptions": [
+            "Learning to code: detailed, assumes little",
+            "Research code: detailed on the code, at home in the science",
+            "Professional developer: brief, assumes a lot",
+            "Set detail and familiarity yourself"
+          ],
+          "default": "custom",
+          "description": "Who you are, so the explainer pitches its explanations at you. Picking one sets detail and familiarity."
+        },
+        "ownit.you.about": {
+          "type": "string",
+          "default": "",
+          "description": "Anything else the explainer should know about you: your background, what you want from explanations."
+        },
+        "ownit.explainer.detail": {
+          "type": "string",
+          "enum": [
+            "brief",
+            "standard",
+            "detailed"
+          ],
+          "default": "standard",
+          "description": "How much the explainer says per commit."
+        },
+        "ownit.explainer.familiarity": {
+          "type": "string",
+          "enum": [
+            "new",
+            "familiar",
+            "expert"
+          ],
+          "enumDescriptions": [
+            "New to this codebase",
+            "Familiar with it",
+            "Know it well"
+          ],
+          "default": "familiar",
+          "description": "How well you know this codebase."
+        },
+        "ownit.explainer.walkthrough": {
+          "type": "boolean",
+          "default": true,
+          "description": "Walk you through each commit as it comes up (the explanation is posted either way)."
+        },
+        "ownit.explainer.fullInChat": {
+          "type": "boolean",
+          "default": true,
+          "description": "Post each commit's full explanation in the Explainer chat. The Review panel always shows a short summary with the impact; the full text stays one click away there."
+        },
+        "ownit.explainer.summaryStyle": {
+          "type": "string",
+          "enum": ["bullets", "paragraph"],
+          "enumDescriptions": ["One bullet per point", "The explanation's opening paragraph as written"],
+          "default": "bullets",
+          "description": "How the Review panel shows each commit's short summary."
         }
       }
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "ownit.steer",
+          "when": "view == ownit.commits",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ownit.openPlan",
+          "when": "view == ownit.commits",
+          "group": "navigation@2"
+        },
+        {
+          "command": "ownit.launchCoder",
+          "when": "view == ownit.commits",
+          "group": "navigation@4"
+        },
+        {
+          "command": "ownit.showChat",
+          "when": "view == ownit.commits",
+          "group": "navigation@3"
+        },
+        {
+          "command": "ownit.refresh",
+          "when": "view == ownit.commits",
+          "group": "navigation@5"
+        },
+        {
+          "command": "ownit.settings",
+          "when": "view == ownit.commits",
+          "group": "navigation@6"
+        },
+        {
+          "command": "ownit.start",
+          "when": "view == ownit.commits",
+          "group": "1_feature@1"
+        },
+        {
+          "command": "ownit.reportProblem",
+          "when": "view == ownit.commits",
+          "group": "3_help@1"
+        },
+        {
+          "command": "ownit.selectFeature",
+          "when": "view == ownit.commits",
+          "group": "1_feature@2"
+        },
+        {
+          "command": "ownit.attest",
+          "when": "view == ownit.commits",
+          "group": "2_feature@1"
+        },
+        {
+          "command": "ownit.init",
+          "when": "view == ownit.commits",
+          "group": "2_feature@2"
+        },
+        {
+          "command": "ownit.discard",
+          "when": "view == ownit.commits",
+          "group": "2_feature@3"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "ownit.replyNote",
+          "group": "inline",
+          "when": "commentController == explain-notes"
+        },
+        {
+          "command": "ownit.quizTrue",
+          "group": "inline@1",
+          "when": "commentController == ownit-quiz && commentThread == explainQuiz"
+        },
+        {
+          "command": "ownit.quizFalse",
+          "group": "inline@2",
+          "when": "commentController == ownit-quiz && commentThread == explainQuiz"
+        },
+        {
+          "command": "ownit.quizDontKnow",
+          "group": "inline@3",
+          "when": "commentController == ownit-quiz && commentThread == explainQuiz"
+        },
+        {
+          "command": "ownit.selectionReply",
+          "group": "inline",
+          "when": "commentController == ownit-selection"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "ownit.replyNote",
+          "when": "false"
+        },
+        {
+          "command": "ownit.quizTrue",
+          "when": "false"
+        },
+        {
+          "command": "ownit.quizFalse",
+          "when": "false"
+        },
+        {
+          "command": "ownit.quizDontKnow",
+          "when": "false"
+        },
+        {
+          "command": "ownit.askAboutSelection",
+          "when": "editorIsOpen"
+        },
+        {
+          "command": "ownit.explainSelection",
+          "when": "editorIsOpen"
+        },
+        {
+          "command": "ownit.selectionReply",
+          "when": "false"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "ownit.explainSelection",
+          "group": "explain@1"
+        },
+        {
+          "command": "ownit.askAboutSelection",
+          "group": "explain@2"
+        }
+      ]
     }
   },
   "scripts": {
-    "compile": "esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
-    "package": "vsce package",
-    "test": "echo 'extension tests arrive in sprint 5'"
+    "compile": "tsc --noEmit -p . && node scripts/webview-libs.js && esbuild src/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
+    "package": "npm run compile && npm run bundle-core && vsce package --no-dependencies && node scripts/bundle.js --clean",
+    "test": "esbuild test/events.test.ts test/ask.test.ts test/present.test.ts --bundle --platform=node --outdir=out && node --test out/events.test.js out/ask.test.js out/present.test.js",
+    "bundle-core": "node scripts/bundle.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^2.26.0",
     "esbuild": "^0.21.0",
-    "typescript": "^5.4.0",
-    "@vscode/vsce": "^2.26.0"
+    "mermaid": "^11.4.1",
+    "pele": "1.13.0",
+    "typescript": "^5.4.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/brianmmaina/OwnIt"
   }
 }

@@ -1,12 +1,12 @@
 """Build the fixture repository: the notes app on `main`, then the scripted
-coder's steps on `explain/work/tags`.
+coder's steps on `ownit/work/tags`.
 
     python fixtures/build.py DEST            # base + all six steps
     python fixtures/build.py DEST --steps 0  # base only (for grill-me runs)
     python fixtures/build.py DEST --steps 4  # base + steps #0..#3
 
 Step N copies fixtures/steps/N/ over the tree and commits it with the plan's
-step title and an `Explain-Step: #N` trailer, as the explain-code skill will
+step title and an `OwnIt-Step: #N` trailer, as the ownit-code skill will
 (FR-3). Author, committer and dates are fixed, so the same arguments always
 give the same commit SHAs.
 """
@@ -23,7 +23,7 @@ APP = os.path.join(HERE, "notes-app")
 STEPS = os.path.join(HERE, "steps")
 PLAN = os.path.join(HERE, "plan.md")
 SESSION = "tags"
-WORK_BRANCH = f"explain/work/{SESSION}"
+WORK_BRANCH = f"ownit/work/{SESSION}"
 STEP_HEADING = re.compile(r"^## #(\d+) (.+)$", re.MULTILINE)
 IGNORE = shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc")
 
@@ -73,7 +73,7 @@ def build(dest: str, steps: int | None = None) -> list[str]:
     _git(dest, "checkout", "-q", "-b", WORK_BRANCH)
     for n in range(count):
         shutil.copytree(os.path.join(STEPS, str(n)), dest, ignore=IGNORE, dirs_exist_ok=True)
-        commits.append(_commit(dest, f"{titles[n]}\n\nExplain-Step: #{n}", when=n + 1))
+        commits.append(_commit(dest, f"{titles[n]}\n\nOwnIt-Step: #{n}", when=n + 1))
     return commits
 
 

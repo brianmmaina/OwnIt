@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- The webviews outside VS Code: loads media/views.js with acquireVsCodeApi stubbed and posts the states in
+     states.json (python vscode/test/webview/make_states.py). Serve the vscode/ folder and open
+     /test/webview/harness.html?screen=review. What the page posts back is logged in window.posted. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webview harness</title>
+<style>
+  /* A few of the variables VS Code's dark theme sets, so the views are readable here. */
+  :root { --vscode-font-family: -apple-system, system-ui, sans-serif; --vscode-font-size: 13px;
+    --vscode-editor-font-family: Menlo, monospace; --vscode-foreground: #ccc; --vscode-editor-foreground: #d4d4d4; --vscode-editorWidget-background: #252526; --vscode-descriptionForeground: #999;
+    --vscode-editor-background: #1e1e1e; --vscode-sideBar-background: #252526; --vscode-panel-border: #444;
+    --vscode-button-background: #0e639c; --vscode-button-foreground: #fff; --vscode-button-secondaryBackground: #3a3d41;
+    --vscode-button-secondaryForeground: #fff; --vscode-input-background: #3c3c3c; --vscode-input-foreground: #ccc;
+    --vscode-input-border: #555; --vscode-textLink-foreground: #3794ff; --vscode-focusBorder: #007fd4;
+    --vscode-charts-green: #89d185; --vscode-charts-red: #f14c4c; --vscode-charts-yellow: #cca700;
+    --vscode-charts-blue: #3794ff; --vscode-charts-purple: #b180d7; --vscode-charts-orange: #d18616; }
+  body { background: var(--vscode-sideBar-background); color: var(--vscode-foreground); margin: 0; }
+  body[data-view="chat"], body[data-view="settings"] { background: var(--vscode-editor-background); }
+  body[data-view="commits"] { max-width: 420px; }
+  #harness { font: 12px monospace; padding: 6px; background: #000; color: #8f8; }
+  #harness a { color: #8cf; margin-right: 8px; }
+</style>
+<link rel="stylesheet" href="../../media/theme.css">
+<link rel="stylesheet" href="../../media/views.css">
+</head>
+<body class="vscode-dark"><!-- VS Code sets this class on every webview body in a dark theme -->
+<div id="harness"></div>
+<div id="app"></div>
+<script>
+  // Which screen, and which view it belongs to, come from the query string; the view is fixed before views.js runs.
+  const screen = new URLSearchParams(location.search).get("screen") || "review";
+  window.posted = [];
+  window.harnessErrors = [];
+  window.addEventListener("error", (e) => window.harnessErrors.push(String(e.message)));
+  window.acquireVsCodeApi = () => ({
+    postMessage: (m) => { window.posted.push(m); if (m.type === "ready") window.dispatchEvent(new Event("harness-ready")); },
+    getState: () => undefined, setState: () => undefined,
+  });
+  window.statesLoaded = fetch("states.json").then((r) => r.json()).then((all) => {
+    const views = all[screen];
+    const view = Object.keys(views)[0];
+    document.getElementById("harness").innerHTML = Object.keys(all).map((s) => `<a href="?screen=${s}">${s}</a>`).join("");
+    document.body.dataset.view = view;
+    if (view === "commits") {
+      const review = document.createElement("div");
+      review.id = "review";
+      review.className = "review-pane";
+      document.body.appendChild(review);
+    }
+    return views[view];
+  });
+  // Load the real page script (and the chat's diagram libraries), then post the states once it says it is ready.
+  const load = (src) => new Promise((ok, fail) => { const s = document.createElement("script"); s.src = `${src}?t=${Date.now()}`; /* never a cached copy of the page script */ s.onload = ok;
+    s.onerror = () => fail(new Error(`could not load ${src}`)); document.body.appendChild(s); });
+  window.harnessDone = window.statesLoaded.then(async (states) => {
+    if (document.body.dataset.view === "chat") {
+      await load("../../media/pele.global.js").catch(() => window.harnessErrors.push("pele.global.js missing: npm run compile"));
+      await load("../../media/mermaid.min.js").catch(() => window.harnessErrors.push("mermaid.min.js missing: npm run compile"));
+    }
+    const ready = new Promise((ok) => window.addEventListener("harness-ready", ok, { once: true }));
+    await load("../../media/views.js");
+    await ready;
+    states.forEach((state) => window.postMessage(state, "*"));
+    await new Promise((ok) => setTimeout(ok, 800)); // diagrams render asynchronously
+    return { screen, errors: window.harnessErrors, posted: window.posted };
+  });
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-"""Ported from git-signoff scripts/tests/test_attest_profile.py @ c892880 (prepare() tests dropped)."""
+"""Ported from git-signoff scripts/tests/test_attest_profile.py @ c892880 (prepare() and science-signal tests dropped)."""
 
 import shutil
 import subprocess
@@ -6,8 +6,7 @@ import sys
 
 import pytest
 
-from explain import profiles as profile
-from explain import signals
+from ownit import profiles as profile
 
 VALID_PROFILE = """# Repo-local profile
 <!-- INTERVIEW-PROFILE:BEGIN (sole customization point — replace only this block) -->
@@ -21,7 +20,7 @@ Domain emphases — weight probes within the universal axes:
 
 
 def _write_repo_profile(scratch_repo, content=VALID_PROFILE):
-    d = scratch_repo / ".explain"
+    d = scratch_repo / ".ownit"
     d.mkdir()
     (d / "profile.md").write_text(content, encoding="utf-8")
     return d / "profile.md"
@@ -58,7 +57,7 @@ def test_env_override_takes_precedence(scratch_repo, tmp_path):
     _write_repo_profile(scratch_repo)
     override = tmp_path / "override.md"
     override.write_text(VALID_PROFILE.replace("atmos-column-test", "override-id"), encoding="utf-8")
-    res = profile.resolve_profile(str(scratch_repo), env={"EXPLAIN_PROFILE_FILE": str(override)})
+    res = profile.resolve_profile(str(scratch_repo), env={"OWNIT_PROFILE_FILE": str(override)})
     assert res.source == profile.SOURCE_ENV_OVERRIDE
     assert res.path == str(override)
     assert res.profile_id == "override-id"
@@ -66,9 +65,9 @@ def test_env_override_takes_precedence(scratch_repo, tmp_path):
 
 def test_unreadable_env_override_aborts_not_falls_back(scratch_repo, tmp_path):
     _write_repo_profile(scratch_repo)  # a valid fallback exists — must still abort
-    with pytest.raises(profile.ExplainError, match="Aborting") as exc:
+    with pytest.raises(profile.OwnItError, match="Aborting") as exc:
         profile.resolve_profile(
-            str(scratch_repo), env={"EXPLAIN_PROFILE_FILE": str(tmp_path / "missing.md")}
+            str(scratch_repo), env={"OWNIT_PROFILE_FILE": str(tmp_path / "missing.md")}
         )
     assert exc.value.code == profile.EXIT_PROFILE
 
@@ -123,38 +122,3 @@ def test_digest_matches_sed_sha256sum_pipeline(tmp_path, content):
     ).stdout.strip()
     assert profile.profile_block_digest(content.encode("utf-8")) == expected
 
-
-# --- science-signal detection ------------------------------------------------
-
-
-def _added(*lines):
-    return "\n".join(f"+{line}" for line in lines) + "\n"
-
-
-def test_detects_scientific_imports_and_seeding():
-    diff = _added("import numpy as np", "rng = np.random.default_rng(seed=42)")
-    assert signals.detect_science_signals(diff) == ["rng-seeding", "scientific-imports"]
-
-
-def test_detects_notebooks_and_datasets_from_headers():
-    diff = "diff --git a/analysis.ipynb b/analysis.ipynb\n--- a/analysis.ipynb\n+++ b/analysis.ipynb\n"
-    diff += _added('ds = open_dataset("era5.nc")')
-    assert signals.detect_science_signals(diff) == ["datasets-model-config", "notebooks"]
-
-
-def test_detects_units_and_constants():
-    diff = _added("G0 = 9.80665  # m s-2", "p_hpa = levels  # hPa")
-    assert "units-or-constants" in signals.detect_science_signals(diff)
-
-
-def test_ignores_science_terms_on_unchanged_or_removed_lines():
-    diff = " import numpy as np\n-rng = np.random.default_rng(seed=1)\n+print('docs')\n"
-    assert signals.detect_science_signals(diff) == []
-
-
-def test_docs_only_diff_has_no_signals():
-    diff = _added("# README", "This tool verifies human comprehension before merge.")
-    assert signals.detect_science_signals(diff) == []
-
-
-# --- prepare() integration ----------------------------------------------------
