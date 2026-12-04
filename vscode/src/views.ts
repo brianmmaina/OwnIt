@@ -161,9 +161,11 @@ function attach(
   const theme = webview.asWebviewUri(vscode.Uri.joinPath(media, "theme.css"));
   const css = webview.asWebviewUri(vscode.Uri.joinPath(media, "views.css"));
   const js = webview.asWebviewUri(vscode.Uri.joinPath(media, "views.js"));
-  // Only the chat draws diagrams (```mermaid blocks from the explainer); the sidebar views stay light.
+  // Only the chat draws diagrams (```mermaid blocks from the explainer; flowcharts via Pele); the sidebar views stay light.
   const mermaid = kind === "chat"
-    ? `<script nonce="${nonce}" src="${webview.asWebviewUri(vscode.Uri.joinPath(media, "mermaid.min.js"))}"></script>`
+    ? ["pele.global.js", "mermaid.min.js"]
+      .map((file) => `<script nonce="${nonce}" src="${webview.asWebviewUri(vscode.Uri.joinPath(media, file))}"></script>`)
+      .join("")
     : "";
   webview.html = `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">

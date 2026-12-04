@@ -1232,11 +1232,12 @@
 
   // ```mermaid blocks from the explainer become diagrams (mermaid is loaded on the chat page only). Each source is
   // rendered once and cached, since the chat is redrawn on every change; a block that fails stays as code.
+  // Flowcharts go to Pele first (its dark theme is the .diagram CSS variables), then Mermaid, then code.
   const diagrams = new Map();
   let diagramCount = 0;
   function drawDiagrams(root) {
-    if (!window.mermaid) return;
-    if (!drawDiagrams.ready) {
+    if (!window.mermaid && !window.pele) return;
+    if (window.mermaid && !drawDiagrams.ready) {
       const dark = document.body.classList.contains("vscode-dark") || document.body.classList.contains("vscode-high-contrast");
       window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "default" });
       drawDiagrams.ready = true;
@@ -1253,11 +1254,36 @@
         box.innerHTML = cached;
         return;
       }
+      const drawn = (svg) => { diagrams.set(source, svg); box.innerHTML = svg; };
+      const asCode = () => { box.innerHTML = `<pre><code>${esc(source)}</code></pre>`; };
+      if (window.pele && isFlowchart(source)) {
+        try {
+          // Pele escapes labels itself; idPrefix keeps ids unique across diagrams in one page.
+          const svg = window.pele.render(source, { idPrefix: `pele-${++diagramCount}-` })?.svg;
+          if (svg) return drawn(svg);
+        } catch { /* fall through to Mermaid */ }
+      }
+      if (!window.mermaid) return asCode();
       box.textContent = "Drawing the diagram…";
       window.mermaid.render(`diagram-${++diagramCount}`, source)
-        .then(({ svg }) => { diagrams.set(source, svg); box.innerHTML = svg; })
-        .catch(() => { box.innerHTML = `<pre><code>${esc(source)}</code></pre>`; });
+        .then(({ svg }) => drawn(svg))
+        .catch(asCode);
     });
+  }
+
+  // True when the first meaningful line (after --- front matter and %% lines) starts a flowchart or graph.
+  function isFlowchart(source) {
+    const lines = source.split("\n").map((line) => line.trim());
+    let i = 0;
+    while (i < lines.length && !lines[i]) i++;
+    if (lines[i] === "---") {
+      const end = lines.indexOf("---", i + 1);
+      if (end > 0) i = end + 1;
+    }
+    for (; i < lines.length; i++) {
+      if (lines[i] && !lines[i].startsWith("%%")) return /^(flowchart|graph)\b/.test(lines[i]);
+    }
+    return false;
   }
 
   // Scroll to the latest explanation of a commit (its divider on top) and flash it.

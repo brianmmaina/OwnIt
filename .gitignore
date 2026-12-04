@@ -15,4 +15,5 @@ vscode/out/
 vscode/core/
 vscode/skills/
 vscode/media/mermaid.min.js
+vscode/media/pele.global.js
 vscode/LICENSE
